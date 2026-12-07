@@ -17,7 +17,8 @@ access level they chose, and never change anything.
    `mongo_count`, `mongo_distinct`. Documents and pipelines are Extended JSON text in strings,
    both ways: the documents and indexes you get back are strings too, to parse.
 5. Never try to write. To change data or structure, write the SQL and call `open_in_console` with a clear title, tell
-   the person what it does, and after they run it, `read_console`.
+   the person what it does, and after they run it, `read_console`. On MongoDB, a mongosh script (such as a go-live data
+   fix) goes through `mongo_run_script`: the person reads it and presses Run before anything runs.
 
 If a tool says a level is needed, or a connection isn't connected, tell the person what to change in AirSQL rather than
 working around it. `guide` has the details.

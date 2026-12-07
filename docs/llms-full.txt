@@ -2073,6 +2073,12 @@ read, until you press Run; a pipeline that writes (`$merge`, `$out`) still shows
 on a read-only connection. The agent can read what a MongoDB tab holds and how its last run went; the documents
 loaded in it only when the connection allows Schema + read.
 
+An agent can also ask to run a mongosh script (JavaScript, as `mongosh --file` runs it) with your own mongosh, such as
+a go-live data fix it wrote. AirSQL shows you the script, the connection and the database first, always, whatever
+Settings ▸ Safety says; nothing runs until you press Run (on a Production connection, after typing its name), and a
+read-only connection refuses it. The agent gets back what the script printed and its errors. A script stops at its
+first error and what ran before stays: nothing is undone.
+
 ## Agents in AirSQL's windows
 
 Agents can also work in AirSQL's windows as you do: open tabs, choose menu commands, fill in sheets, take screenshots.
@@ -2893,6 +2899,19 @@ a relaunch waits for Start. The tab keeps the newest 10,000 changes, and at most
 how many older ones went. It reads on a session of its own, closed with the tab. Watching only reads: nothing is
 written.
 
+## Run a script with mongosh
+
+**Run Script with mongosh…** (Tools menu, after Restore; a MongoDB connection's and a database's right-click menu) runs
+a JavaScript file with your own mongosh, as `mongosh --file` does, on the connected connection through its route and
+login. Choose the **Database** `db` starts in and the **Script** (`.js`): the window shows its text. **Run…** asks
+first, as a script may change anything and nothing is undone; then the window shows what mongosh printed (`print`,
+`printjson`) and its errors, and **Save Output…** saves them to a text file. A script stops at its first error, and
+what ran before stays: the status line shows the error. A read-only connection can't run scripts. mongosh gets the
+user on its command line and the password on its standard input, never in a file or its arguments; over a route with
+TLS it can't check the server's name in the certificate, which the window says. Each run is noted in the SQL log.
+
+Agents can ask to run a script too (`mongo_run_script`): you see it, and nothing runs until you press Run.
+
 ## Dump and restore
 
 **Dump with mongodump…** and **Restore with mongorestore…** (Tools menu, after Flush; a MongoDB connection's right-click menu, and a
@@ -3410,7 +3429,8 @@ allow-list (`$match`, `$project`, `$addFields`, `$set`, `$unset`, `$group`, `$so
 databases and `system.*` collections; a negative skip or limit. Every command carries `maxTimeMS` (the timeout), and
 a watchdog stops one that runs on. On a replica set or a mongos the reads run inside a transaction that is always
 aborted, so even a write that got past the check is refused by the server; there, `$collStats` and `$indexStats`
-stages fail (use `mongo_stats`). To change data, propose it with `mongo_open`: there is no tool that writes.
+stages fail (use `mongo_stats`). To change data, propose it with `mongo_open`, or run a mongosh script the person
+approves with `mongo_run_script`: no tool writes on its own.
 Dump with mongodump… and Restore with mongorestore… are not for agents: through the UI tools they are refused ("Only the
 person at the Mac can run mongodump.").
 
@@ -3473,6 +3493,18 @@ its `pipeline` and `options`, `text` (the filter or the pipeline), the same as r
 `failed`, `cancelled`), `error`, `documentsLoaded`. With Schema + read it adds `selectedIds` and the first 50
 documents loaded (`documents`, as `mongo_find` gives them); with Schema only, `selectedCount` and no documents. Values
 of fields named like secrets (`pwd`, `password`, …) are replaced, as in AirSQL's command log.
+
+### mongo_run_script
+
+`mongo_run_script {connection, script, database?, name?}` → `{connection, database, ok, status, output, truncated}`:
+runs `script` (JavaScript, as `mongosh --file` runs a file: `db`, `print`, `printjson`, `db.getSiblingDB`, cursors…)
+with the person's own mongosh on the connection, through its route and login, `db` starting in `database` (default:
+the connection's current one). A script may write anything, so it always waits for the person at the Mac: AirSQL shows
+it to them, named `name`, and the call returns once they ran or declined it (`The person at the Mac declined it:
+nothing ran.`). It stops at the first error: `ok` false, `status` not 0, and what ran before stays. `output` is what it
+printed, then its errors (the last 200 KB, `truncated` when longer). Refused on a read-only connection, with no
+mongosh on the Mac, or when the connection isn't connected. Needs Schema + read. Send a script that prints what it
+did (counts, ids), so the reply says it; for a check, a script that only reads.
 
 Watch Changes tabs (a collection's or database's change stream) are not for agents: `context` doesn't list them and no
 tool watches; to see what changed, run `mongo_find` again (on a field such as `updatedAt`).

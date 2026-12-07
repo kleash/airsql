@@ -7,7 +7,7 @@ import Testing
 /// Scrolls a grid at a steady speed on each frame of the display and measures each frame, as the spike's experiment did:
 /// the main thread's work (scroll, lay out and draw), the time from the display link's tick to the frame committed,
 /// frames committed after their deadline, and display refreshes skipped.
-@MainActor
+@MainActor @available(macOS 14, *)
 final class FrameMeter: NSObject {
     struct Result: CustomStringConvertible {
         var frames = 0, skipped = 0, late = 0, cellsPerFrame = 0.0

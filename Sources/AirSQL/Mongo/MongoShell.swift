@@ -79,7 +79,7 @@ final class MongoShellMenu: NSObject, NSMenuItemValidation {
     }
 
     /// mongosh isn't on this Mac: where to get it (AirSQL downloads nothing).
-    private static func notInstalled(on window: NSWindow) {
+    static func notInstalled(on window: NSWindow) {
         let alert = NSAlert()
         alert.messageText = "mongosh isn't installed"
         alert.informativeText = "AirSQL opens your own MongoDB Shell (mongosh) and found none on this Mac. Download it from "

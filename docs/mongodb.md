@@ -538,6 +538,19 @@ a relaunch waits for Start. The tab keeps the newest 10,000 changes, and at most
 how many older ones went. It reads on a session of its own, closed with the tab. Watching only reads: nothing is
 written.
 
+## Run a script with mongosh
+
+**Run Script with mongosh…** (Tools menu, after Restore; a MongoDB connection's and a database's right-click menu) runs
+a JavaScript file with your own mongosh, as `mongosh --file` does, on the connected connection through its route and
+login. Choose the **Database** `db` starts in and the **Script** (`.js`): the window shows its text. **Run…** asks
+first, as a script may change anything and nothing is undone; then the window shows what mongosh printed (`print`,
+`printjson`) and its errors, and **Save Output…** saves them to a text file. A script stops at its first error, and
+what ran before stays: the status line shows the error. A read-only connection can't run scripts. mongosh gets the
+user on its command line and the password on its standard input, never in a file or its arguments; over a route with
+TLS it can't check the server's name in the certificate, which the window says. Each run is noted in the SQL log.
+
+Agents can ask to run a script too (`mongo_run_script`): you see it, and nothing runs until you press Run.
+
 ## Dump and restore
 
 **Dump with mongodump…** and **Restore with mongorestore…** (Tools menu, after Flush; a MongoDB connection's right-click menu, and a

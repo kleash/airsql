@@ -187,7 +187,10 @@ extension Commands {
     static let mongoRestore = Command("Restore with mongorestore…", #selector(MongoDumpMenu.restoreMongo(_:)),
                                       tip: "Write an .archive.gz file's databases into the server with your own mongorestore; it asks first")
 
-    static let mongoDumpCommands = [mongoDump, mongoRestore]
+    static let mongoRunScript = Command("Run Script with mongosh…", #selector(MongoDumpMenu.runMongoScript(_:)),
+                                        tip: "Run a JavaScript file with your own mongosh in a database of this connection; it asks first")
+
+    static let mongoDumpCommands = [mongoDump, mongoRestore, mongoRunScript]
 }
 
 // MARK: Stages | Shell (lane P5-stages)
