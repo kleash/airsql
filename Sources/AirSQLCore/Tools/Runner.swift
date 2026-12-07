@@ -80,6 +80,30 @@ public enum Runner {
         }
     }
 
+    /// Runs `argv` to its end (or `cancellation`) with `input` written into its standard input, then closed, and its
+    /// output and error output collected.
+    public static func run(_ argv: [String], input: Data, cancellation: Cancellation) async -> CommandResult {
+        await detached {
+            guard let out = makePipe() else { return CommandResult(status: 127, stderr: "Can't start \(argv[0]): no pipe") }
+            guard let feed = makePipe() else {
+                close(out.0)
+                close(out.1)
+                return CommandResult(status: 127, stderr: "Can't start \(argv[0]): no pipe")
+            }
+            _ = fcntl(feed.1, F_SETNOSIGPIPE, 1)  // a command that ends without reading must not take the app down
+            let started = Started(argv, stdin: feed.0, stdout: out.1, environment: [:], cancellation: cancellation)
+            close(feed.0)
+            close(out.1)
+            _ = input.withUnsafeBytes { writeAll(feed.1, $0) }  // small (a password): fits the socket's buffer
+            close(feed.1)
+            var data = Data()
+            drain(out.0) { data.append($0); return true }
+            var result = started.finish(cancellation)
+            result.stdout = data
+            return result
+        }
+    }
+
     /// Runs `tool` with its standard output written into `sink` by this process, so it can be counted and looked at:
     /// `chunk` gets each part on a background thread, and `begun` once, at the first part (the tool has connected).
     public static func output(of tool: [String], into sink: Writer, environment: [String: String] = [:],

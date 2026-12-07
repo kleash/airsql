@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 cmake_version=4.4.3
-openssl_version=3.5.9
+openssl_version=3.5.10
 mariadb_version=3.4.11
 # name, URL, SHA-256
 downloads=(
@@ -23,7 +23,7 @@ downloads=(
     0c5d65251c14cc884bfa16bdbed3c263ce5bffe2e21c0d0d00962cb0610464fa
     "openssl-$openssl_version.tar.gz"
     "https://github.com/openssl/openssl/releases/download/openssl-$openssl_version/openssl-$openssl_version.tar.gz"
-    603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+    809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
     "mariadb-connector-c-$mariadb_version-src.tar.gz"
     "https://archive.mariadb.org/connector-c-$mariadb_version/mariadb-connector-c-$mariadb_version-src.tar.gz"
     521c0712e9291fa96558df9e2ff431376a3a79329f13751896b694cae12765b4

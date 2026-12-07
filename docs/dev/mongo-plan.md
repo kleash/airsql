@@ -48,7 +48,7 @@ proxy route works. Otherwise we know which fallback ships (`directConnection=tru
 MongoDB 7.0.45: 8.0 and later don't run on Docker Desktop's Linux 7.0 kernel, SERVER-121912). Code:
 `Sources/AirSQLCore/Mongo/` (`MongoConnection`, `MongoRoute`), `scripts/build-mongoc.sh`, `Sources/CMongoC`.
 
-- **Library**: mongo-c-driver 2.5.8 over OpenSSL 3.5.9 (build-mariadb.sh's pins, checked by the script), linked from
+- **Library**: mongo-c-driver 2.5.8 over OpenSSL 3.5.10 (build-mariadb.sh's pins, checked by the script), linked from
   the static builds into one universal `libmongoc2.dylib` (libbson inside, `@rpath`) that exports only `bson_*`,
   `mongoc_*` and AirSQL's helper: its OpenSSL is hidden, so it can't meet libmariadb's exported copy (the script checks
   with nm, and that only libSystem, libz and libresolv are linked). No SASL, Snappy, zstd, AWS login, client-side

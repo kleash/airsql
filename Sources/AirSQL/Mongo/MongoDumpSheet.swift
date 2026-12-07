@@ -32,7 +32,8 @@ final class MongoDumpMenu: NSObject, NSMenuItemValidation {
         }
         let name = ref.open.saved.displayName
         if ref.open.saved.mongoAWS { return MongoToolCommand.awsRefusal }
-        if action == Commands.mongoRestore.action, main.model.connection(ref.open.saved.id)?.readOnly ?? ref.open.saved.readOnly {
+        if action == Commands.mongoRestore.action || action == Commands.mongoRunScript.action,
+           main.model.connection(ref.open.saved.id)?.readOnly ?? ref.open.saved.readOnly {
             return "\(name) is read-only: turn that off in the connection's settings to write to it"
         }
         return nil
@@ -46,6 +47,19 @@ final class MongoDumpMenu: NSObject, NSMenuItemValidation {
 
     @objc func dumpMongo(_ sender: Any?) { start(.dump) }
     @objc func restoreMongo(_ sender: Any?) { start(.restore) }
+
+    @objc func runMongoScript(_ sender: Any?) {
+        guard let main, let window = main.window, refusal(Commands.mongoRunScript.action, in: main) == nil,
+              let ref = target(in: main) else { return NSSound.beep() }
+        // The gate (plan §2.8): mongosh runs anything, with no gate in front of it; agents use mongo_run_script.
+        guard !AgentGuard.refuses("Only the person at the Mac can run a script from this window: agents use mongo_run_script.") else { return }
+        Task {
+            guard let program = await Task.detached(operation: { MongoShell.find() }).value else {
+                return MongoShellMenu.notInstalled(on: window)
+            }
+            MongoScriptSheet(model: main.model, ref: ref, program: program).show(on: window)
+        }
+    }
 
     private func start(_ tool: MongoToolCommand.Tool) {
         guard let main, let window = main.window, refusal(tool == .dump ? Commands.mongoDump.action : Commands.mongoRestore.action, in: main) == nil,
@@ -82,22 +96,26 @@ final class MongoDumpMenu: NSObject, NSMenuItemValidation {
         return item
     }
 
-    /// One MongoDB connection's menu: Dump and Restore where SQL's Export… and Restore… are.
+    /// One MongoDB connection's menu: Dump and Restore where SQL's Export… and Restore… are, Run Script after Restore.
     static func replaceExportRestore(in menu: NSMenu, connections: [SavedConnection]) {
         guard connections.count == 1, connections[0].engine == .mongodb else { return }
         for (sql, mongo) in [(Commands.export, Commands.mongoDump), (Commands.restore, Commands.mongoRestore)] {
             guard let index = menu.items.firstIndex(where: { $0.action == sql.action }) else { continue }
             menu.removeItem(at: index)
             menu.insertItem(item(mongo), at: index)
+            if mongo.action == Commands.mongoRestore.action { menu.insertItem(item(Commands.mongoRunScript), at: index + 1) }
         }
     }
 
-    /// A database's menu in the tree gets Dump and Restore, a collection's Dump.
+    /// A database's menu in the tree gets Dump, Restore and Run Script, a collection's Dump.
     static func addItems(to menu: NSMenu, for row: MongoTreeItem) {
         guard row.index == nil else { return }
         menu.addItem(.separator())
         menu.addItem(item(Commands.mongoDump))
-        if row.collection == nil { menu.addItem(item(Commands.mongoRestore)) }
+        if row.collection == nil {
+            menu.addItem(item(Commands.mongoRestore))
+            menu.addItem(item(Commands.mongoRunScript))
+        }
     }
 }
 

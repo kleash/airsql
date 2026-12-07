@@ -168,3 +168,63 @@ extension AgentService {
         return reply
     }
 }
+
+extension AgentService {
+    /// mongo_run_script: the script waits for the person on the SQL preview sheet, always (JavaScript can't be proven
+    /// read-only, whatever the Safety settings say), then runs with their mongosh (`MongoScriptRun`), listed in Activity
+    /// with Cancel. The reply keeps the output's last 200 KB.
+    func mongoRunScript(_ arguments: [String: Any], client: String) async throws -> [String: Any] {
+        let saved = try target(arguments).saved
+        guard saved.engine == .mongodb else {
+            throw AirSQLError(.other, "“\(saved.displayName)” is a \(saved.engine.title) connection: mongo_run_script is for MongoDB.")
+        }
+        guard saved.agentAccess.rank >= AgentAccess.schemaRead.rank else {
+            throw AirSQLError(.accessDenied, "“\(saved.displayName)” allows agents \(saved.agentAccess.title) access, and a script "
+                              + "needs Schema + read. Only the person at the Mac can change that (Settings ▸ Agents).")
+        }
+        let script = arguments["script"] as? String ?? ""
+        guard !script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AirSQLError(.other, "mongo_run_script needs script: the JavaScript to run.")
+        }
+        guard let open = model.openMongo[saved.id] else {
+            throw AirSQLError(.disconnected, "“\(saved.displayName)” isn't connected: ask the person to connect it in AirSQL.")
+        }
+        guard !saved.readOnly else {
+            throw AirSQLError(.readOnly, "“\(saved.displayName)” is read-only, and a script can write: nothing ran.")
+        }
+        func text(_ key: String) -> String? {
+            (arguments[key] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        let database = text("database") ?? database(of: saved) ?? ""
+        let name = String((text("name") ?? "script.js").prefix(80))
+        guard model.data.settings.agentsAllowed, let window = main?.window else {
+            throw AirSQLError(.readOnly, "AirSQL has nowhere to ask the person at the Mac: nothing ran.")
+        }
+        var preview = SQLPreviewRequest(
+            change: ChangeSQL(title: "Agent", statements: [script], connection: saved.id),
+            heading: "Run this mongosh script for \(client)?",
+            caption: "\(client) asks to run \(name) with your mongosh on \(saved.displayName), in “\(database.isEmpty ? "test" : database)”. "
+                + "It may change data or structure, and nothing is undone; it stops at the first error. Read it, then run it or decline.")
+        preview.agent = client
+        preview.actionTitle = "Run"
+        preview.destructive = true
+        preview.shellCommands = true
+        preview.typeToConfirm = saved.isProduction ? saved.displayName : nil
+        guard await AgentGuard.ask(preview, connection: saved, on: window) else {
+            throw AirSQLError(.cancelled, AgentGate.declined)
+        }
+        let file = try await Task.detached {
+            try OptionFile.create(Data(script.utf8), named: UUID().uuidString + ".js", mode: 0o600)
+        }.value
+        defer { unlink(file.path) }
+        let cancellation = Cancellation()
+        let activity = model.activity.start("Agent: \(name) on \(saved.displayName)", connection: saved.id) { cancellation.cancel() }
+        defer { activity.end() }
+        let result = try await MongoScriptRun.run(file: file.path, name: name, database: database, open: open, model: model,
+                                                  cancellation: cancellation)
+        let output = Data(MongoScriptRun.output(result).utf8), limit = 200_000
+        return ["connection": saved.displayName, "database": database, "ok": result.status == 0 && !cancellation.isCancelled,
+                "status": Int(result.status), "output": String(decoding: output.suffix(limit), as: UTF8.self),
+                "truncated": output.count > limit]
+    }
+}

@@ -231,7 +231,8 @@ public enum AgentTools {
                       "plan": string("The winning plan as an indented tree")],
              outputRequired: ["connection", "scan", "warnings", "plan"]),
     ]
-    /// mongo_open: a find or a pipeline put in a new tab for the person, never run (lane: agent control).
+    /// mongo_open: a find or a pipeline put in a new tab for the person, never run (lane: agent control); mongo_run_script:
+    /// a mongosh script, run after the person approved it.
     static let mongoOpenTool: [[String: Any]] = [
         tool("mongo_open", "Puts a find (filter, projection, sort, skip, limit, collation) or an aggregation pipeline into "
              + "a new MongoDB tab for the person to read, edit and run, marked as proposed by you. Nothing runs and nothing "
@@ -250,6 +251,20 @@ public enum AgentTools {
              output: ["tab": string("The tab's id"), "title": string("The tab's title"), "connection": string("The connection"),
                       "kind": string("collection (a find) or aggregation (a pipeline)")],
              outputRequired: ["tab", "title"], readOnly: false),
+        tool("mongo_run_script", "Runs a mongosh script (JavaScript, as for mongosh --file) on a MongoDB connection with the "
+             + "person's own mongosh, after the person at the Mac has read it and pressed Run: it may write, so it always asks, "
+             + "and the call waits for their answer. db starts in database. It stops at the first error (ok false, status not 0); "
+             + "what ran before stays. The reply has what it printed (print, printjson) and its errors. Refused on a read-only "
+             + "connection, and with no mongosh on the Mac. Needs Schema + read access on a connected MongoDB connection.",
+             ["connection": connection, "database": string("The database db starts in (default: the connection's current one)"),
+              "script": string("The script's JavaScript text"),
+              "name": string("A name for the script, such as its file name, shown to the person")],
+             required: ["connection", "script"],
+             output: ["connection": string("The connection"), "database": string("The database db started in"),
+                      "ok": boolean("It ran to its end"), "status": integer("mongosh's exit status: 0 when it ran to its end"),
+                      "output": string("What it printed, then its errors"),
+                      "truncated": boolean("The output was longer: only its last 200 KB are here")],
+             outputRequired: ["connection", "ok", "status", "output"], readOnly: false, destructive: true),
     ]
 
     /// Driving AirSQL's windows as the person does (plan §2.8). Whatever would change data, structure, files or settings
@@ -320,11 +335,12 @@ public enum AgentTools {
     // MARK: Schema helpers
 
     private static func tool(_ name: String, _ description: String, _ properties: [String: Any], required: [String] = [],
-                             output: [String: Any]? = nil, outputRequired: [String] = [], readOnly: Bool = true) -> [String: Any] {
+                             output: [String: Any]? = nil, outputRequired: [String] = [], readOnly: Bool = true,
+                             destructive: Bool = false) -> [String: Any] {
         var entry: [String: Any] = [
             "name": name, "description": description,
             "inputSchema": ["type": "object", "properties": properties, "required": required] as [String: Any],
-            "annotations": ["readOnlyHint": readOnly, "destructiveHint": false, "idempotentHint": readOnly,
+            "annotations": ["readOnlyHint": readOnly, "destructiveHint": destructive, "idempotentHint": readOnly,
                             "openWorldHint": false],
         ]
         if let output {

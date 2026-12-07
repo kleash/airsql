@@ -44,6 +44,20 @@ public enum MongoShell {
         return (argv, tls && socket != nil)
     }
 
+    /// Runs the JavaScript file `file` with mongosh (`argv` from `arguments`, whose connection string names the database
+    /// `db` starts in) as mongosh runs a file: it stops at the first error, with a status other than 0. Writes run. The
+    /// password goes on mongosh's standard input, where it asks for it, never on its command line; its prompt is left out
+    /// of the output. Process work: off the main thread; `cancellation` stops it.
+    public static func runScript(_ argv: [String], file: String, password: String?, cancellation: Cancellation) async -> CommandResult {
+        var result = await Runner.run(argv + ["--quiet", "--norc", "--file", file], input: Data(((password ?? "") + "\n").utf8),
+                                      cancellation: cancellation)
+        let prompt = Data("Enter password: ".utf8)
+        if result.stdout.starts(with: prompt) {
+            result.stdout = result.stdout.firstIndex(of: 0x0A).map { Data(result.stdout[($0 + 1)...]) } ?? Data()
+        }
+        return result
+    }
+
     /// Terminal's script: it removes itself, prints `notes`, and becomes mongosh.
     static func script(_ argv: [String], notes: [String]) -> String {
         "#!/bin/sh\nrm -f -- \"$0\"\n" + notes.map { "echo " + ToolCommand.shellWord("AirSQL: " + $0) + "\n" }.joined()

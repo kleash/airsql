@@ -69,6 +69,12 @@ read, until you press Run; a pipeline that writes (`$merge`, `$out`) still shows
 on a read-only connection. The agent can read what a MongoDB tab holds and how its last run went; the documents
 loaded in it only when the connection allows Schema + read.
 
+An agent can also ask to run a mongosh script (JavaScript, as `mongosh --file` runs it) with your own mongosh, such as
+a go-live data fix it wrote. AirSQL shows you the script, the connection and the database first, always, whatever
+Settings ▸ Safety says; nothing runs until you press Run (on a Production connection, after typing its name), and a
+read-only connection refuses it. The agent gets back what the script printed and its errors. A script stops at its
+first error and what ran before stays: nothing is undone.
+
 ## Agents in AirSQL's windows
 
 Agents can also work in AirSQL's windows as you do: open tabs, choose menu commands, fill in sheets, take screenshots.

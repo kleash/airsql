@@ -219,6 +219,7 @@ extension AgentService {
         case "mongo_list_indexes": return namespace + ".getIndexes()"
         case "mongo_stats": return namespace + ".stats()"
         case "mongo_schema_sample": return namespace + " · schema sample"
+        case "mongo_run_script": return database + " · run " + (arguments["name"] as? String ?? "script")
         case "mongo_open":
             return namespace + (arguments["pipeline"] == nil ? ".find(" + shell("filter") : ".aggregate(" + shell("pipeline")) + ") · proposed"
         default: return namespace
@@ -244,6 +245,7 @@ extension AgentService {
         case "mongo_count": return "\(reply["count"] as? Int ?? 0) documents"
         case "mongo_distinct": return "\(reply["count"] as? Int ?? 0) values"
         case "mongo_schema_sample": return "\((reply["fields"] as? [Any])?.count ?? 0) fields"
+        case "mongo_run_script": return reply["ok"] as? Bool == true ? "ran" : "stopped, status \(reply["status"] as? Int ?? 0)"
         default: return "done"
         }
     }

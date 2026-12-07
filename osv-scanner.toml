@@ -1,5 +1,5 @@
 # Advisories that don't reach AirSQL, each until a date: then the scan flags it again and the pin is looked at anew.
-# OpenSSL 3.5.9 (scripts/build-mariadb.sh, build-mongoc.sh) is the newest 3.5 release; these have no fixed release yet.
+# OpenSSL 3.5.10 (scripts/build-mariadb.sh, build-mongoc.sh) is the newest 3.5 release; these have no fixed release yet.
 
 [[IgnoredVulns]]
 id = "CVE-2026-88822"

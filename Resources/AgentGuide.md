@@ -124,7 +124,8 @@ allow-list (`$match`, `$project`, `$addFields`, `$set`, `$unset`, `$group`, `$so
 databases and `system.*` collections; a negative skip or limit. Every command carries `maxTimeMS` (the timeout), and
 a watchdog stops one that runs on. On a replica set or a mongos the reads run inside a transaction that is always
 aborted, so even a write that got past the check is refused by the server; there, `$collStats` and `$indexStats`
-stages fail (use `mongo_stats`). To change data, propose it with `mongo_open`: there is no tool that writes.
+stages fail (use `mongo_stats`). To change data, propose it with `mongo_open`, or run a mongosh script the person
+approves with `mongo_run_script`: no tool writes on its own.
 Dump with mongodump… and Restore with mongorestore… are not for agents: through the UI tools they are refused ("Only the
 person at the Mac can run mongodump.").
 
@@ -187,6 +188,18 @@ its `pipeline` and `options`, `text` (the filter or the pipeline), the same as r
 `failed`, `cancelled`), `error`, `documentsLoaded`. With Schema + read it adds `selectedIds` and the first 50
 documents loaded (`documents`, as `mongo_find` gives them); with Schema only, `selectedCount` and no documents. Values
 of fields named like secrets (`pwd`, `password`, …) are replaced, as in AirSQL's command log.
+
+### mongo_run_script
+
+`mongo_run_script {connection, script, database?, name?}` → `{connection, database, ok, status, output, truncated}`:
+runs `script` (JavaScript, as `mongosh --file` runs a file: `db`, `print`, `printjson`, `db.getSiblingDB`, cursors…)
+with the person's own mongosh on the connection, through its route and login, `db` starting in `database` (default:
+the connection's current one). A script may write anything, so it always waits for the person at the Mac: AirSQL shows
+it to them, named `name`, and the call returns once they ran or declined it (`The person at the Mac declined it:
+nothing ran.`). It stops at the first error: `ok` false, `status` not 0, and what ran before stays. `output` is what it
+printed, then its errors (the last 200 KB, `truncated` when longer). Refused on a read-only connection, with no
+mongosh on the Mac, or when the connection isn't connected. Needs Schema + read. Send a script that prints what it
+did (counts, ids), so the reply says it; for a check, a script that only reads.
 
 Watch Changes tabs (a collection's or database's change stream) are not for agents: `context` doesn't list them and no
 tool watches; to see what changed, run `mongo_find` again (on a field such as `updatedAt`).
