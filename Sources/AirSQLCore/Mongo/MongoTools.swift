@@ -25,9 +25,10 @@ public struct MongoToolCommand {
         self.scope = scope
     }
 
-    /// The tool in the client tools' folders (as `MongoShell.find`); nil when it isn't installed. File work.
-    public static func find(_ tool: Tool, folders: [String] = ClientTools.searchFolders()) -> String? {
-        folders.map { $0 + "/" + tool.rawValue }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    /// The tool as chosen in Settings ▸ Client Tools, else in the client tools' folders (as `MongoShell.find`); nil when
+    /// it isn't installed. File work.
+    public static func find(_ tool: Tool, chosen: String? = nil, folders: [String] = ClientTools.searchFolders()) -> String? {
+        ClientTools.mongo(tool.rawValue, chosen: chosen, folders: folders)
     }
 
     /// Why the tool can't check the server's certificate as the connection does, if it can't. The tools know only

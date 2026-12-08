@@ -373,8 +373,9 @@ in Terminal on the connection, through its route: AirSQL passes the user only, s
 Terminal, and no password is ever on its command line. Over an SSH or proxy route mongosh reaches one server through a
 socket on this Mac (`directConnection`), so with TLS it can't check the server's name in its certificate, only that an
 authority it trusts signed it (the connection's CA file is passed); Terminal says so before mongosh starts. AirSQL doesn't
-install mongosh: if it finds none (in Homebrew's folders, /usr/local/bin or your PATH), it says where to get it,
-MongoDB's download page or `brew install mongosh`.
+install mongosh: it uses the one chosen in **Settings ▸ Client Tools**, else finds one (in Homebrew's folders,
+/usr/local/bin or your PATH, as your login shell sets it too); with none, it says where to get it, MongoDB's download
+page or `brew install mongosh`.
 
 ## Stages
 
@@ -555,8 +556,8 @@ Agents can ask to run a script too (`mongo_run_script`): you see it, and nothing
 
 **Dump with mongodump…** and **Restore with mongorestore…** (Tools menu, after Flush; a MongoDB connection's right-click menu, and a
 database's; a collection's has Dump) run your own MongoDB Database Tools on the connected connection, through its route.
-AirSQL doesn't install them: if it finds none (where it looks for mongosh), it says where to get them, MongoDB's download
-page or `brew install mongodb-database-tools`. The user goes on the command line and the password in a private file
+AirSQL doesn't install them: it finds them where it looks for mongosh, or uses those chosen in **Settings ▸ Client
+Tools**; with none, it says where to get them, MongoDB's download page or `brew install mongodb-database-tools`. The user goes on the command line and the password in a private file
 only you can read (`--config`), removed when the tool ends; the sheet shows the exact command, which holds neither.
 
 A dump writes one database, or the collections ticked of it, to one `.archive.gz` file (`--archive --gzip`), Downloads

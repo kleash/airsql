@@ -23,10 +23,12 @@ enum MongoScriptRun {
         saved.database = database
         let password = saved.mongoX509 ? nil : open.connection.password
         let (route, primary, context) = (open.connection.route, open.server.primary, saved.displayName + " mongosh")
+        let chosen = model.data.settings.mongoPaths["mongosh"]
         return try await Task.detached {
-            guard let mongosh = MongoShell.find() else {
+            guard let mongosh = MongoShell.find(chosen: chosen) else {
                 throw AirSQLError(.notFound, "mongosh isn't installed: AirSQL runs scripts with your own MongoDB Shell. Install it "
-                                  + "from mongodb.com/try/download/shell or with Homebrew (brew install mongosh).")
+                                  + "from mongodb.com/try/download/shell or with Homebrew (brew install mongosh), or choose it in "
+                                  + "Settings ▸ Client Tools.")
             }
             let socket = try MongoShell.socket(route, saved: saved, primary: primary)
             let argv = MongoShell.arguments(saved, mongosh: mongosh, socket: socket).argv

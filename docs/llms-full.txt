@@ -259,7 +259,13 @@ The `mysql` (or `mariadb`) and `mysqldump` (or `mariadb-dump`) programs AirSQL r
 find them: it looks in Homebrew's folders, `/usr/local/mysql/bin`, MAMP and your `PATH`, and picks for each server the
 tools of its family and version. Under each field the pane says which program and version it found, or why there is
 none or it can't be used; **Found** lists every tool on this Mac, and **Find Again** looks again after you install or
-update some. See [Export, restore, copy and import](https://kleash.github.io/airsql/client-tools.html).
+update some. AirSQL also looks in your `PATH` as your login shell sets it (in `~/.zshrc`, say), which apps opened from
+the Dock don't get otherwise. See [Export, restore, copy and import](https://kleash.github.io/airsql/client-tools.html).
+
+Under **MongoDB**, the same for `mongosh`, `mongodump` and `mongorestore`, which MongoDB connections run (Open mongosh
+in Terminal, Run Script with mongosh…, Dump and Restore, and agents' scripts, dumps and restores): empty, AirSQL finds
+each and says where; **Choose…** picks another, which is then always used. A program chosen that isn't there any
+more is reported, not replaced by another.
 
 ## Liquibase
 
@@ -1635,7 +1641,8 @@ and in a connection's right-click menu in the sidebar.
 
 **Settings ▸ Client Tools** shows the programs AirSQL found and their versions. It looks in Homebrew's folders
 (`/opt/homebrew/opt/mysql-client/bin` and the like, on Apple silicon and Intel), `/usr/local/mysql/bin` (MySQL's
-installer), MAMP and your `PATH`. Leave the fields empty and AirSQL picks, for each server, the tools of its family
+installer), MAMP and your `PATH`, also as your login shell sets it (a folder you add in `~/.zshrc` counts, though
+apps opened from the Dock don't get it otherwise). Leave the fields empty and AirSQL picks, for each server, the tools of its family
 (MariaDB's for MariaDB, MySQL's for MySQL) closest to its version. Choose a program to always use that one.
 
 A `.csv`, `.tsv`, `.xlsx` or `.json` dropped on the window (or a `.csv` or `.xlsx` on the Dock icon) opens Import File with the file chosen, and a `.sql.gz` opens Run SQL
@@ -2742,8 +2749,9 @@ in Terminal on the connection, through its route: AirSQL passes the user only, s
 Terminal, and no password is ever on its command line. Over an SSH or proxy route mongosh reaches one server through a
 socket on this Mac (`directConnection`), so with TLS it can't check the server's name in its certificate, only that an
 authority it trusts signed it (the connection's CA file is passed); Terminal says so before mongosh starts. AirSQL doesn't
-install mongosh: if it finds none (in Homebrew's folders, /usr/local/bin or your PATH), it says where to get it,
-MongoDB's download page or `brew install mongosh`.
+install mongosh: it uses the one chosen in **Settings ▸ Client Tools**, else finds one (in Homebrew's folders,
+/usr/local/bin or your PATH, as your login shell sets it too); with none, it says where to get it, MongoDB's download
+page or `brew install mongosh`.
 
 ## Stages
 
@@ -2924,8 +2932,8 @@ Agents can ask to run a script too (`mongo_run_script`): you see it, and nothing
 
 **Dump with mongodump…** and **Restore with mongorestore…** (Tools menu, after Flush; a MongoDB connection's right-click menu, and a
 database's; a collection's has Dump) run your own MongoDB Database Tools on the connected connection, through its route.
-AirSQL doesn't install them: if it finds none (where it looks for mongosh), it says where to get them, MongoDB's download
-page or `brew install mongodb-database-tools`. The user goes on the command line and the password in a private file
+AirSQL doesn't install them: it finds them where it looks for mongosh, or uses those chosen in **Settings ▸ Client
+Tools**; with none, it says where to get them, MongoDB's download page or `brew install mongodb-database-tools`. The user goes on the command line and the password in a private file
 only you can read (`--config`), removed when the tool ends; the sheet shows the exact command, which holds neither.
 
 A dump writes one database, or the collections ticked of it, to one `.archive.gz` file (`--archive --gzip`), Downloads

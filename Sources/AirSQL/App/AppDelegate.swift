@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // The login shell's PATH, where the client tools are looked for too: an app opened from the Dock lacks it.
+        Task.detached { await ClientTools.readShellPath() }
         Task {
             // File work, off the main thread: airsql.json, then the tables' view settings, and what earlier runs left
             // in the client tools' private folder.

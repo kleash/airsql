@@ -5,9 +5,10 @@ import Foundation
 /// goes on the command line, so mongosh asks for the password in Terminal: no password on argv, in a file or in the
 /// environment.
 public enum MongoShell {
-    /// mongosh in the client tools' folders (Homebrew's, /usr/local/bin, PATH…); nil when it isn't installed. File work.
-    public static func find(folders: [String] = ClientTools.searchFolders()) -> String? {
-        folders.map { $0 + "/mongosh" }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    /// mongosh as chosen in Settings ▸ Client Tools, else in the client tools' folders (Homebrew's, /usr/local/bin,
+    /// PATH…); nil when it isn't installed. File work.
+    public static func find(chosen: String? = nil, folders: [String] = ClientTools.searchFolders()) -> String? {
+        ClientTools.mongo("mongosh", chosen: chosen, folders: folders)
     }
 
     /// The socket of the server mongosh should talk to over `route`: the primary's, else the first server's; nil for

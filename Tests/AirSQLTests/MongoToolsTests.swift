@@ -176,6 +176,43 @@ struct MongoToolsTests {
         #expect(FileManager.default.createFile(atPath: tool.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755]))
         #expect(MongoToolCommand.find(.restore, folders: ["/nowhere", folder.path]) == tool.path)
         #expect(MongoToolCommand.find(.dump, folders: [folder.path]) == nil)
+        // One chosen in Settings ▸ Client Tools comes first; chosen and gone, there is none (no other is taken instead).
+        #expect(MongoToolCommand.find(.restore, chosen: "", folders: [folder.path]) == tool.path)
+        let elsewhere = folder.appendingPathComponent("tools/mongorestore")
+        try FileManager.default.createDirectory(at: elsewhere.deletingLastPathComponent(), withIntermediateDirectories: true)
+        #expect(FileManager.default.createFile(atPath: elsewhere.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755]))
+        #expect(MongoToolCommand.find(.restore, chosen: elsewhere.path, folders: [folder.path]) == elsewhere.path)
+        #expect(MongoToolCommand.find(.restore, chosen: "/nowhere/mongorestore", folders: [folder.path]) == nil)
+        #expect(MongoShell.find(chosen: elsewhere.path, folders: []) == elsewhere.path)
+    }
+
+    /// The login shell's PATH (set in ~/.zshrc, say) is read between markers, whatever its startup files print, and
+    /// searched after the app's own.
+    @Test func theLoginShellsPathIsSearchedToo() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airsql-shell-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let shell = folder.appendingPathComponent("fakesh")
+        let script = "#!/bin/sh\necho 'Welcome: a line from .zshrc'\n[ \"$1\" = -ilc ] || exit 3\n"
+            + "PATH='/Users/x/Downloads/mongo tools/bin:/opt/x/bin:relative'; export PATH\n/bin/sh -c \"$2\"\necho bye\n"
+        #expect(FileManager.default.createFile(atPath: shell.path, contents: Data(script.utf8), attributes: [.posixPermissions: 0o755]))
+        let read = try #require(await ClientTools.shellPath(shell: shell.path))
+        #expect(read == ["/Users/x/Downloads/mongo tools/bin", "/opt/x/bin"])
+        let folders = ClientTools.searchFolders(environment: ["PATH": "/usr/bin:/opt/x/bin"], shell: read)
+        #expect(Array(folders.suffix(3)) == ["/usr/bin", "/opt/x/bin", "/Users/x/Downloads/mongo tools/bin"])
+        #expect(await ClientTools.shellPath(shell: "/nowhere/sh") == nil)
+    }
+
+    @MainActor @Test func theSettingsSayWhichMongoProgramIsUsed() {
+        #expect(ClientToolsPane.mongoNote("mongodump", chosen: nil, found: "/opt/homebrew/bin/mongodump").0.hasPrefix("Found: "))
+        #expect(ClientToolsPane.mongoNote("mongodump", chosen: "/a/mongodump", found: "/a/mongodump") == ("✓ /a/mongodump", .statusOK))
+        #expect(ClientToolsPane.mongoNote("mongodump", chosen: "/a/mongodump", found: nil).0.contains("isn't there"))
+        #expect(ClientToolsPane.mongoNote("mongosh", chosen: "", found: nil).0.contains("brew install mongosh"))
+        // Which programs AirSQL runs is the person's to change, not an agent's.
+        var data = AirSQLData()
+        let old = data
+        data.settings.mongoPaths["mongodump"] = "/tmp/evil"
+        #expect(AgentGate.personOnlyChange(from: old, to: data) == "the client tools AirSQL runs")
     }
 }
 

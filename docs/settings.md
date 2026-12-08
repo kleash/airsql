@@ -107,7 +107,13 @@ The `mysql` (or `mariadb`) and `mysqldump` (or `mariadb-dump`) programs AirSQL r
 find them: it looks in Homebrew's folders, `/usr/local/mysql/bin`, MAMP and your `PATH`, and picks for each server the
 tools of its family and version. Under each field the pane says which program and version it found, or why there is
 none or it can't be used; **Found** lists every tool on this Mac, and **Find Again** looks again after you install or
-update some. See [Export, restore, copy and import](client-tools.md).
+update some. AirSQL also looks in your `PATH` as your login shell sets it (in `~/.zshrc`, say), which apps opened from
+the Dock don't get otherwise. See [Export, restore, copy and import](client-tools.md).
+
+Under **MongoDB**, the same for `mongosh`, `mongodump` and `mongorestore`, which MongoDB connections run (Open mongosh
+in Terminal, Run Script with mongosh…, Dump and Restore, and agents' scripts, dumps and restores): empty, AirSQL finds
+each and says where; **Choose…** picks another, which is then always used. A program chosen that isn't there any
+more is reported, not replaced by another.
 
 ## Liquibase
 

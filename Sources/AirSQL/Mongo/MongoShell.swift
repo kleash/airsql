@@ -53,11 +53,12 @@ final class MongoShellMenu: NSObject, NSMenuItemValidation {
         let open = main.model.openMongo[saved.id]
         let (route, primary) = (open?.connection.route, open?.server.primary)
         let work = main.model.activity.start("Opening mongosh on \(saved.displayName)", connection: saved.id)
+        let chosen = main.model.data.settings.mongoPaths["mongosh"]
         Task {
             defer { work.end() }
             do {
                 let found = try await Task.detached { () -> (String, String?)? in
-                    guard let mongosh = MongoShell.find() else { return nil }
+                    guard let mongosh = MongoShell.find(chosen: chosen) else { return nil }
                     return (mongosh, try route.flatMap { try MongoShell.socket($0, saved: saved, primary: primary) })
                 }.value
                 guard let (mongosh, socket) = found else { return Self.notInstalled(on: window) }
@@ -82,12 +83,15 @@ final class MongoShellMenu: NSObject, NSMenuItemValidation {
     static func notInstalled(on window: NSWindow) {
         let alert = NSAlert()
         alert.messageText = "mongosh isn't installed"
-        alert.informativeText = "AirSQL opens your own MongoDB Shell (mongosh) and found none on this Mac. Download it from "
-            + "MongoDB's website (mongodb.com/try/download/shell) or install it with Homebrew (brew install mongosh), then try again."
+        alert.informativeText = "AirSQL opens your own MongoDB Shell (mongosh) and found none on this Mac, or the one chosen in "
+            + "Settings ▸ Client Tools isn't there. Download it from MongoDB's website (mongodb.com/try/download/shell) or install "
+            + "it with Homebrew (brew install mongosh), or choose where it is in Settings ▸ Client Tools, then try again."
         alert.addButton(withTitle: "OK").toolTip = "Close this message"
         alert.addButton(withTitle: "Open Download Page").toolTip = "Open MongoDB's download page for mongosh in your browser"
+        alert.addButton(withTitle: "Client Tools Settings…").toolTip = "Choose the mongosh to use"
         alert.beginSheetModal(for: window) { response in
             if response == .alertSecondButtonReturn { NSWorkspace.shared.open(downloadPage) }
+            if response == .alertThirdButtonReturn { (NSApp.delegate as? AppDelegate)?.showSettings(pane: .clientTools) }
         }
     }
 }

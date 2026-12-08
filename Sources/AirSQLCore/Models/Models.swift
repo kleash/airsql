@@ -301,6 +301,9 @@ public struct AppSettings: Codable, Equatable {
     /// automatically.
     public var clientPath = ""
     public var dumpPath = ""
+    /// Settings ▸ Client tools: the MongoDB programs to use, by name (mongosh, mongodump, mongorestore); none: found
+    /// automatically.
+    public var mongoPaths: [String: String] = [:]
     /// Settings ▸ Liquibase: how changesets and changelogs are written.
     public var liquibase = LiquibaseSettings()
     /// Settings ▸ Grid: Load All asks first when a table has more rows than this.
@@ -354,6 +357,7 @@ public struct AppSettings: Codable, Equatable {
         agentsAllowed = try value(.agentsAllowed, defaults.agentsAllowed)
         clientPath = try value(.clientPath, defaults.clientPath)
         dumpPath = try value(.dumpPath, defaults.dumpPath)
+        mongoPaths = try value(.mongoPaths, defaults.mongoPaths)
         liquibase = try value(.liquibase, defaults.liquibase)
         loadAllAsksAbove = try value(.loadAllAsksAbove, defaults.loadAllAsksAbove)
         transposeSingleRow = try value(.transposeSingleRow, defaults.transposeSingleRow)

@@ -64,8 +64,9 @@ final class MongoDumpMenu: NSObject, NSMenuItemValidation {
               let ref = target(in: main) else { return NSSound.beep() }
         // The gate (plan §2.8): mongosh runs anything, with no gate in front of it; agents use mongo_run_script.
         guard !AgentGuard.refuses("Only the person at the Mac can run a script from this window: agents use mongo_run_script.") else { return }
+        let chosen = main.model.data.settings.mongoPaths["mongosh"]
         Task {
-            guard let program = await Task.detached(operation: { MongoShell.find() }).value else {
+            guard let program = await Task.detached(operation: { MongoShell.find(chosen: chosen) }).value else {
                 return MongoShellMenu.notInstalled(on: window)
             }
             MongoScriptSheet(model: main.model, ref: ref, program: program).show(on: window)
@@ -78,8 +79,9 @@ final class MongoDumpMenu: NSObject, NSMenuItemValidation {
         // The gate (plan §2.8): a program AirSQL runs, writing a file or the server, with no gate in front of it.
         guard !AgentGuard.refuses("Only the person at the Mac can run \(tool.rawValue).") else { return }
         let collections = tool == .dump ? selectedCollections(in: main)?.2 : nil
+        let chosen = main.model.data.settings.mongoPaths[tool.rawValue]
         Task {
-            guard let program = await Task.detached(operation: { MongoToolCommand.find(tool) }).value else {
+            guard let program = await Task.detached(operation: { MongoToolCommand.find(tool, chosen: chosen) }).value else {
                 return Self.notInstalled(tool, on: window)
             }
             MongoDumpSheet(model: main.model, ref: ref, tool: tool, program: program, collections: collections).show(on: window)
@@ -90,13 +92,16 @@ final class MongoDumpMenu: NSObject, NSMenuItemValidation {
     private static func notInstalled(_ tool: MongoToolCommand.Tool, on window: NSWindow) {
         let alert = NSAlert()
         alert.messageText = "\(tool.rawValue) isn't installed"
-        alert.informativeText = "AirSQL runs your own MongoDB Database Tools (mongodump and mongorestore) and found none on this Mac. "
-            + "Download them from MongoDB's website (mongodb.com/try/download/database-tools) or install them with Homebrew "
-            + "(brew install mongodb-database-tools), then try again."
+        alert.informativeText = "AirSQL runs your own MongoDB Database Tools (mongodump and mongorestore) and found no "
+            + "\(tool.rawValue) on this Mac, or the one chosen in Settings ▸ Client Tools isn't there. Download them from MongoDB's "
+            + "website (mongodb.com/try/download/database-tools) or install them with Homebrew (brew install "
+            + "mongodb-database-tools), or choose where they are in Settings ▸ Client Tools, then try again."
         alert.addButton(withTitle: "OK").toolTip = "Close this message"
         alert.addButton(withTitle: "Open Download Page").toolTip = "Open MongoDB's download page for the Database Tools in your browser"
+        alert.addButton(withTitle: "Client Tools Settings…").toolTip = "Choose the \(tool.rawValue) to use"
         alert.beginSheetModal(for: window) { response in
             if response == .alertSecondButtonReturn { NSWorkspace.shared.open(downloadPage) }
+            if response == .alertThirdButtonReturn { (NSApp.delegate as? AppDelegate)?.showSettings(pane: .clientTools) }
         }
     }
 
@@ -295,7 +300,10 @@ final class MongoDumpSheet: ToolSheet, NSTextFieldDelegate {
     override func load() {
         showFile()
         listContents()
-        if tool == .dump { Task { restoreProgram = await Task.detached { MongoToolCommand.find(.restore) }.value } }
+        if tool == .dump {
+            let chosen = model.data.settings.mongoPaths["mongorestore"]
+            Task { restoreProgram = await Task.detached { MongoToolCommand.find(.restore, chosen: chosen) }.value }
+        }
         guard !routeReady else { return formChanged(nil) }
         loading("Opening the route to \(connection.displayName)…")
         let (route, saved, primary) = (open.connection.route, connection, open.server.primary)

@@ -57,7 +57,8 @@ extension AgentGate {
     public static func personOnlyChange(from old: AirSQLData, to new: AirSQLData) -> String? {
         if old.settings.safety != new.settings.safety { return "the safety settings" }
         if old.settings.agentsAllowed != new.settings.agentsAllowed { return "whether agents may use AirSQL" }
-        if old.settings.clientPath != new.settings.clientPath || old.settings.dumpPath != new.settings.dumpPath {
+        if old.settings.clientPath != new.settings.clientPath || old.settings.dumpPath != new.settings.dumpPath
+            || old.settings.mongoPaths != new.settings.mongoPaths {
             return "the client tools AirSQL runs"
         }
         if personsPart(old.settings) != personsPart(new.settings) { return "these settings" }

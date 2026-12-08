@@ -13,7 +13,8 @@ and in a connection's right-click menu in the sidebar.
 
 **Settings ▸ Client Tools** shows the programs AirSQL found and their versions. It looks in Homebrew's folders
 (`/opt/homebrew/opt/mysql-client/bin` and the like, on Apple silicon and Intel), `/usr/local/mysql/bin` (MySQL's
-installer), MAMP and your `PATH`. Leave the fields empty and AirSQL picks, for each server, the tools of its family
+installer), MAMP and your `PATH`, also as your login shell sets it (a folder you add in `~/.zshrc` counts, though
+apps opened from the Dock don't get it otherwise). Leave the fields empty and AirSQL picks, for each server, the tools of its family
 (MariaDB's for MariaDB, MySQL's for MySQL) closest to its version. Choose a program to always use that one.
 
 A `.csv`, `.tsv`, `.xlsx` or `.json` dropped on the window (or a `.csv` or `.xlsx` on the Dock icon) opens Import File with the file chosen, and a `.sql.gz` opens Run SQL

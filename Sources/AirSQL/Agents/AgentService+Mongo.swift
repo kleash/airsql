@@ -252,9 +252,10 @@ extension AgentService {
         if tool == .restore, saved.readOnly {
             throw AirSQLError(.readOnly, "“\(saved.displayName)” is read-only, and a restore writes: nothing ran.")
         }
-        guard let program = await Task.detached(operation: { MongoToolCommand.find(tool) }).value else {
+        let chosen = model.data.settings.mongoPaths[tool.rawValue]
+        guard let program = await Task.detached(operation: { MongoToolCommand.find(tool, chosen: chosen) }).value else {
             throw AirSQLError(.notFound, "\(tool.rawValue) isn't installed: AirSQL runs the person's own MongoDB Database Tools. "
-                              + "Ask them to install them (brew install mongodb-database-tools).")
+                              + "Ask them to install them (brew install mongodb-database-tools), or to choose it in Settings ▸ Client Tools.")
         }
         guard model.data.settings.agentsAllowed, let window = main?.window else {
             throw AirSQLError(.readOnly, "AirSQL has nowhere to ask the person at the Mac: nothing ran.")

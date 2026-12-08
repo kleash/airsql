@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// A client tool's version, as its --version line says it.
 public struct ToolVersion: Equatable, Sendable, CustomStringConvertible {
@@ -96,9 +97,10 @@ public enum ClientTools {
     public static let oldestMariaDB = 1003
 
     /// Where AirSQL looks, in order: each mysql* and mariadb* Homebrew formula's bin (Apple silicon, then Intel) and
-    /// Homebrew's bin, /usr/local/mysql/bin (MySQL's installer), MAMP's, then PATH. File work: off the main thread.
+    /// Homebrew's bin, /usr/local/mysql/bin (MySQL's installer), MAMP's, then PATH, then the login shell's PATH
+    /// (`readShellPath`). File work: off the main thread.
     public static func searchFolders(environment: [String: String] = ProcessInfo.processInfo.environment,
-                                     root: String = "") -> [String] {
+                                     shell: [String] = shellFolders.withLock { $0 }, root: String = "") -> [String] {
         let files = FileManager.default
         func formulas(_ opt: String) -> [String] {
             let names = (try? files.contentsOfDirectory(atPath: root + opt)) ?? []
@@ -108,11 +110,39 @@ public enum ClientTools {
         let mamp = root + "/Applications/MAMP/Library/bin"
         let mampVersions = ((try? files.contentsOfDirectory(atPath: mamp)) ?? []).filter { $0.hasPrefix("mysql") }.sorted()
             .reversed().map { mamp + "/" + $0 + "/bin" }
-        let path = (environment["PATH"] ?? "").split(separator: ":").map { root + $0 }
+        let path = ((environment["PATH"] ?? "").split(separator: ":").map(String.init) + shell).map { root + $0 }
         var seen = Set<String>()
         return (formulas("/opt/homebrew/opt") + [root + "/opt/homebrew/bin"] + formulas("/usr/local/opt")
                 + [root + "/usr/local/bin", root + "/usr/local/mysql/bin"] + mampVersions + [mamp] + path)
             .filter { seen.insert($0).inserted }
+    }
+
+    /// The folders on the PATH the person's login shell sets up (~/.zprofile, ~/.zshrc…), which an app opened from the
+    /// Dock or Finder doesn't get: empty until `readShellPath` has read them.
+    public static let shellFolders = OSAllocatedUnfairLock<[String]>(initialState: [])
+
+    /// Reads the login shell's PATH into `shellFolders` (kept as it was when that fails).
+    public static func readShellPath() async {
+        guard let folders = await shellPath() else { return }
+        shellFolders.withLock { $0 = folders }
+    }
+
+    /// The folders on `shell`'s PATH as a login shell sets it: `shell -ilc`, as Terminal starts it, its own output
+    /// between markers (what the startup files print is left out); nil when it fails or takes more than 5 seconds.
+    /// Process work: off the main thread.
+    static func shellPath(shell: String = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh") async -> [String]? {
+        let marker = "__AIRSQL_PATH__"
+        let result = await Runner.run([shell, "-ilc", "printf '%s%s%s' \(marker) \"$PATH\" \(marker)"], timeout: 5)
+        let parts = result.output.components(separatedBy: marker)
+        guard parts.count >= 3 else { return nil }
+        return parts[parts.count - 2].split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
+    }
+
+    /// A MongoDB program (mongosh, mongodump, mongorestore): `chosen` in Settings ▸ Client Tools when there is one (nil
+    /// when it can't be run), else the first in `folders`. File work.
+    public static func mongo(_ name: String, chosen: String? = nil, folders: [String] = searchFolders()) -> String? {
+        if let chosen, !chosen.isEmpty { return FileManager.default.isExecutableFile(atPath: chosen) ? chosen : nil }
+        return folders.map { $0 + "/" + name }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     /// The programs of `kind` in `folders`, each once (a link and what it points to are one program). File work.
