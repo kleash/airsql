@@ -265,6 +265,34 @@ public enum AgentTools {
                       "output": string("What it printed, then its errors"),
                       "truncated": boolean("The output was longer: only its last 200 KB are here")],
              outputRequired: ["connection", "ok", "status", "output"], readOnly: false, destructive: true),
+        tool("mongo_dump", "Dumps a database of a MongoDB connection, or some of its collections, with the person's own mongodump "
+             + "to one gzip-compressed archive file (as mongodump --archive --gzip writes), after the person at the Mac has "
+             + "pressed Dump: it always asks, and the call waits for their answer. Every document is dumped, with no row cap: "
+             + "this is how to back up or move large collections. mongo_restore reads the file back, into this connection or "
+             + "another. Refused with no mongodump on the Mac. Needs Schema + read access on a connected MongoDB connection.",
+             ["connection": connection, "database": string("The database to dump"),
+              "collections": strings("Only these collections of it (default: every one)"),
+              "file": string("Where to write the archive: an absolute path ending .archive.gz that doesn't exist yet "
+                             + "(default: the person's Downloads folder, after the database and the time)")],
+             required: ["connection", "database"],
+             output: ["connection": string("The connection"), "database": string("The database dumped"),
+                      "file": string("The archive written"), "bytes": integer("Its size")],
+             outputRequired: ["connection", "database", "file", "bytes"], readOnly: false),
+        tool("mongo_restore", "Restores an archive mongodump wrote (such as mongo_dump's file) into a MongoDB connection with the "
+             + "person's own mongorestore, after the person at the Mac has read what it writes and pressed Restore: it always "
+             + "asks, and the call waits for their answer. Without drop, documents whose _id is there already are skipped, not "
+             + "replaced; with it, each collection restored is dropped first. A restore that stops or fails stays partly "
+             + "applied. Refused on a read-only connection, and with no mongorestore on the Mac. Needs Schema + read access on "
+             + "a connected MongoDB connection.",
+             ["connection": connection, "file": string("The archive's absolute path (.archive.gz, or .archive)"),
+              "collections": strings("Only these of the file's namespaces, as database.collection (default: all)"),
+              "from_database": string("With into_database: the file's database to restore (default: the file's only one)"),
+              "into_database": string("Restore from_database under this name (default: every database as named in the file)"),
+              "drop": boolean("Drop each collection before restoring it (default false)")],
+             required: ["connection", "file"],
+             output: ["connection": string("The connection"), "file": string("The archive restored"),
+                      "result": string("mongorestore's count of documents restored and failed")],
+             outputRequired: ["connection", "file"], readOnly: false, destructive: true),
     ]
 
     /// Driving AirSQL's windows as the person does (plan §2.8). Whatever would change data, structure, files or settings

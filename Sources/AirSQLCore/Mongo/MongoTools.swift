@@ -93,23 +93,37 @@ public struct MongoToolCommand {
         return argv.map { $0 == "--config=" + hidden ? $0 : ToolCommand.shellWord($0) }.joined(separator: " ")
     }
 
-    /// mongodump's: a database, or one of its collections, as one gzip-compressed archive on standard output.
-    public static func dumpScope(database: String, collection: String?) -> [String] {
-        ["--db=" + database] + (collection.map { ["--collection=" + $0] } ?? []) + ["--archive", "--gzip"]
+    /// mongodump's: a database, or the `collections` chosen of `all` it has (nil: every one), as one gzip-compressed
+    /// archive on standard output. mongodump takes one `--collection` at most, so several go by leaving out the others.
+    public static func dumpScope(database: String, collections: [String]? = nil, of all: [String] = []) -> [String] {
+        var scope = ["--db=" + database]
+        if let collections, Set(collections) != Set(all) {
+            scope += collections.count == 1 ? ["--collection=" + collections[0]]
+                : all.filter { !collections.contains($0) }.map { "--excludeCollection=" + $0 }
+        }
+        return scope + ["--archive", "--gzip"]
     }
 
-    /// mongorestore's: the archive on standard input; `rename` restores only that database of the file, under the new
-    /// name; `drop` drops each collection before restoring it.
-    public static func restoreScope(rename: (from: String, to: String)?, drop: Bool, gzip: Bool) -> [String] {
+    /// mongorestore's: the archive on standard input; `only` restores just those of its namespaces ("shop.orders"; nil:
+    /// all); `rename` restores only that database of the file (of `only`, those in it), under the new name; `drop` drops
+    /// each collection before restoring it.
+    public static func restoreScope(rename: (from: String, to: String)?, only: [String]? = nil, drop: Bool, gzip: Bool) -> [String] {
         var scope = ["--archive"] + (gzip ? ["--gzip"] : [])
+        let included = only.map { names in rename.map { rename in names.filter { $0.hasPrefix(rename.from + ".") } } ?? names }
+        if let included {
+            scope += included.map { name in
+                let dot = name.firstIndex(of: ".") ?? name.endIndex
+                return "--nsInclude=" + pattern(String(name[..<dot])) + "." + pattern(String(name[dot...].dropFirst()))
+            }
+        }
         if let rename {
             let (from, to) = (pattern(rename.from), pattern(rename.to))
-            scope += ["--nsInclude=\(from).*", "--nsFrom=\(from).*", "--nsTo=\(to).*"]
+            scope += (included == nil ? ["--nsInclude=\(from).*"] : []) + ["--nsFrom=\(from).*", "--nsTo=\(to).*"]
         }
         return scope + (drop ? ["--drop"] : [])
     }
 
-    /// A database name in a namespace pattern: its \, * and $ taken literally.
+    /// A database or collection name in a namespace pattern: its \, * and $ taken literally.
     static func pattern(_ name: String) -> String {
         name.reduce(into: "") { out, character in
             if "\\*$".contains(character) { out.append("\\") }

@@ -559,18 +559,32 @@ AirSQL doesn't install them: if it finds none (where it looks for mongosh), it s
 page or `brew install mongodb-database-tools`. The user goes on the command line and the password in a private file
 only you can read (`--config`), removed when the tool ends; the sheet shows the exact command, which holds neither.
 
-A dump writes one database, or one of its collections, to one `.archive.gz` file (`--archive --gzip`), Downloads by
-default, with its size as it grows and Stop. A stopped or failed dump leaves no file.
+A dump writes one database, or the collections ticked of it, to one `.archive.gz` file (`--archive --gzip`), Downloads
+by default, with its size as it grows and Stop. A stopped or failed dump leaves no file. The list on the left has every
+collection of the database, ticked; select several collections in the tree (⌘-click, Shift-click) before Dump and only
+those start ticked. The filter above the list takes part of a name, a `*` for any characters (`audit_*`), or a pasted
+list of names (one a line, or with commas or spaces between them, such as a column copied from a spreadsheet), which
+shows exactly those; **All** and **None** tick or untick every collection shown, and space ticks the selected rows.
+mongodump takes one collection at most, so several are dumped by leaving out the others (`--excludeCollection`).
 
-A restore reads an archive back into the server: every database in it under its own name, or, with a database typed in
-**Into database**, only the file's database named in **From database** (filled in from the file's name) under the new
-name. **Drop each collection first** (`--drop`, off, in red) deletes each of the file's collections on the server, with
-its documents and indexes, before restoring it. Without it only documents with new `_id`s are inserted: those already
-there are skipped, not replaced, and a time-series collection that already exists stops the restore. Before it runs,
-AirSQL asks, showing the command, the server and what it writes. A restore that stops or fails stays partly applied. A
-read-only connection can't be restored into.
+**Send to** copies the collections into a database of a connected MongoDB connection instead, this one or another
+(from a server reached over SSH into a local one, say): **Into database** (empty keeps the name) and **Drop each
+collection first**. **Copy…** asks first, with both commands; mongodump writes a temporary file that mongorestore
+reads into the other connection, and the file goes when it ends.
+
+A restore reads an archive back into the server. The list shows what the file holds, by database, every collection
+ticked, with the same filter: untick what to leave out (`--nsInclude` for each one ticked). Every database goes in
+under its own name, or, with a database typed in **Into database**, only the file's database named in **From
+database** (filled in from the file) under the new name. **Drop each collection first** (`--drop`, off, in red) deletes
+each collection on the server, with its documents and indexes, before restoring it. Without it only documents with new
+`_id`s are inserted: those already there are skipped, not replaced, and a time-series collection that already exists
+stops the restore. Before it runs, AirSQL asks, showing the command, the server and what it writes. A restore that
+stops or fails stays partly applied. A read-only connection can't be restored into.
 
 The tools know only one way to go without the certificate check, `--tlsInsecure`, which skips all of it. So over an SSH
 or proxy route with TLS (the tools reach one server through a socket on this Mac and can't check its name), with Verify
 CA, or with a certificate you trusted in AirSQL and no authority's file, the sheet says why it can't check and offers
-**Run without checking the certificate**, for one run, noted in the SQL log. Agents can't dump or restore.
+**Run without checking the certificate**, for one run, noted in the SQL log.
+
+Agents can ask to dump and restore too (`mongo_dump`, `mongo_restore`): you see the command, and nothing runs
+until you press Dump or Restore.

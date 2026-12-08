@@ -21,7 +21,7 @@ struct MongoToolsTests {
     /// The user on the command line, the password only in the file named by --config; no database in the string, the
     /// login's database said; over a route the socket with directConnection.
     @Test func theCommandLineHasTheUserAndThePasswordFileOnly() throws {
-        let scope = MongoToolCommand.dumpScope(database: "shop", collection: "orders")
+        let scope = MongoToolCommand.dumpScope(database: "shop", collections: ["orders"])
         #expect(scope == ["--db=shop", "--collection=orders", "--archive", "--gzip"])
         var command = MongoToolCommand(program: "/opt/homebrew/bin/mongodump", saved: saved(), socket: nil, scope: scope)
         let argv = try command.argv(config: "/private/p.yaml")
@@ -94,6 +94,70 @@ struct MongoToolsTests {
         #expect(MongoToolCommand.database(inFileName: "backup.gz") == "backup")
     }
 
+    /// Several collections are dumped by leaving out the others (mongodump takes one --collection); all ticked is the
+    /// whole database. A restore takes the ticked namespaces, each part literal, and with a rename only those of its
+    /// database.
+    @Test func someCollectionsAreDumpedAndRestored() {
+        let all = ["audit", "orders", "order_items", "users"]
+        #expect(MongoToolCommand.dumpScope(database: "shop", collections: all.reversed(), of: all) == ["--db=shop", "--archive", "--gzip"])
+        #expect(MongoToolCommand.dumpScope(database: "shop", collections: ["orders", "users"], of: all)
+                == ["--db=shop", "--excludeCollection=audit", "--excludeCollection=order_items", "--archive", "--gzip"])
+        #expect(MongoToolCommand.dumpScope(database: "shop", collections: ["users"], of: all)
+                == ["--db=shop", "--collection=users", "--archive", "--gzip"])
+        #expect(MongoToolCommand.restoreScope(rename: nil, only: ["shop.orders", "s*p.a.b$"], drop: false, gzip: true)
+                == ["--archive", "--gzip", "--nsInclude=shop.orders", #"--nsInclude=s\*p.a.b\$"#])
+        #expect(MongoToolCommand.restoreScope(rename: ("shop", "copy"), only: ["shop.orders", "other.orders"], drop: true, gzip: false)
+                == ["--archive", "--nsInclude=shop.orders", "--nsFrom=shop.*", "--nsTo=copy.*", "--drop"])
+        #expect(MongoDumpSheet.split("shop.a.b") == ("shop", "a.b"))
+    }
+
+    /// The archive's prelude names its collections, gzip-compressed or not; anything else isn't an archive.
+    @Test func theArchivesCollectionsAreReadFromItsStart() throws {
+        func document(_ pairs: [(String, String)]) throws -> [UInt8] {
+            Array(try BSONDocument(pairs.map { ($0.0, BSONValue.string($0.1)) }).bytes())
+        }
+        var archive: [UInt8] = [0x6D, 0xE2, 0x99, 0x81] + (try document([("version", "0.1")]))
+        for (database, collection) in [("shop", "orders"), ("shop", "order.items"), ("audit", "log")] {
+            archive += try document([("db", database), ("collection", collection), ("metadata", "{}")])
+        }
+        archive += [0xFF, 0xFF, 0xFF, 0xFF] + Array(repeating: 7, count: 300_000)  // the collections' data follows
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airsql-archive-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let plain = folder.appendingPathComponent("shop.archive")
+        try Data(archive).write(to: plain)
+        let names = ["shop.orders", "shop.order.items", "audit.log"]
+        #expect(try MongoArchive.namespaces(in: plain) == names)
+        // gzip with a file name in its header, as gzip itself writes.
+        let gzip = Process()
+        gzip.executableURL = URL(fileURLWithPath: "/usr/bin/gzip")
+        gzip.arguments = ["-N", plain.path]
+        try gzip.run()
+        gzip.waitUntilExit()
+        let compressed = folder.appendingPathComponent("shop.archive.gz")
+        #expect(MongoArchive.gzipHeader(Array(try Data(contentsOf: compressed).prefix(64))).map { $0 > 10 } == true)
+        #expect(try MongoArchive.namespaces(in: compressed) == names)
+        // Not an archive; a prelude cut short.
+        try Data("{\"a\": 1}".utf8).write(to: plain)
+        #expect(throws: AirSQLError.self) { try MongoArchive.namespaces(in: plain) }
+        try Data(archive.prefix(60)).write(to: plain)
+        #expect(throws: AirSQLError.self) { try MongoArchive.namespaces(in: plain) }
+    }
+
+    /// The picker's filter: part of a name; a pasted list (lines, commas, spaces) shows those names exactly; * is any.
+    @MainActor @Test func theFilterTakesPartOfANameAListOrAWildcard() {
+        let names = ["orders", "order_items", "users", "audit_2025", "audit_2026", "Café"]
+        func shown(_ filter: String) -> [String] { names.filter { ObjectPicker.shows($0, filter: filter) } }
+        #expect(shown("order") == ["orders", "order_items"])
+        #expect(shown("cafe") == ["Café"])
+        #expect(shown("orders\nusers\r\n") == ["orders", "users"])
+        #expect(shown("orders, Users\taudit") == ["orders", "users"])
+        #expect(shown("audit_*") == ["audit_2025", "audit_2026"])
+        #expect(shown("*_items users") == ["order_items", "users"])
+        #expect(shown("a.c*") == [])  // the dot is a dot
+        #expect(shown(" ") == names)
+    }
+
     /// The password file is private and YAML reads the password back exactly.
     @Test func thePasswordFileIsPrivateAndHoldsThePasswordOnly() throws {
         let url = try MongoToolCommand.configFile("p\"a#s s\\w:d\n")
@@ -130,11 +194,12 @@ struct MongoToolsLabTests {
         let password = MongoLab.airsql.password
 
         var dump = MongoToolCommand(program: MongoToolCommand.find(.dump)!, saved: saved, socket: socket,
-                                    scope: MongoToolCommand.dumpScope(database: "fixture", collection: nil))
+                                    scope: MongoToolCommand.dumpScope(database: "fixture"))
         dump.unchecked = unchecked
         let bytes = try await dump.dump(password: password, to: file, cancellation: Cancellation()) { _ in }
         let size = try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64
         #expect(bytes > 1000 && size == bytes)
+        #expect(try MongoArchive.namespaces(in: file).contains("fixture.all_types"))
         // Nothing but the dump is left in the folder, and no password file.
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [file.lastPathComponent])
         #expect(passwordFiles().isEmpty)
@@ -175,7 +240,7 @@ struct MongoToolsLabTests {
         #expect(try await session.estimatedCount(database: copy, collection: "all_types") == 19)
 
         // One collection, restored without --drop where its documents are: every _id is there, so nothing is inserted.
-        dump.scope = MongoToolCommand.dumpScope(database: "fixture", collection: "all_types")
+        dump.scope = MongoToolCommand.dumpScope(database: "fixture", collections: ["all_types"])
         let one = folder.appendingPathComponent("fixture.all_types.archive.gz")
         _ = try await dump.dump(password: password, to: one, cancellation: Cancellation()) { _ in }
         restore.scope = MongoToolCommand.restoreScope(rename: ("fixture", copy), drop: false, gzip: true)
@@ -268,11 +333,12 @@ extension AppTests {
         let dump = try #require(ToolSheet.open.last as? MongoDumpSheet)
         let file = folder.appendingPathComponent("fixture.all_types-2026-11-11-1407.archive.gz")
         dump.use(file)
+        // The database's collections are listed first, the one selected ticked.
+        #expect(await eventually(timeout: 10) { dump.runButton.isEnabled }, "\(dump.runButton.toolTip ?? "")")
         let dumpView = try #require(dump.window?.contentView)
         let shown = try #require(descendants(of: dumpView).first { $0.accessibilityIdentifier() == "mongoDump.command" } as? NSTextView).string
         #expect(shown.contains("--db=fixture --collection=all_types --archive --gzip") && shown.contains("--username=airsql"))
         #expect(shown.contains("--config=‹private temporary file›") && !shown.contains(MongoLab.airsql.password))
-        #expect(dump.runButton.isEnabled, "\(dump.runButton.toolTip ?? "")")
         dump.runButton.performClick(nil)
         #expect(await eventually(timeout: 30) { !dump.running && dump.status.stringValue.hasPrefix("Dumped fixture") }, "\(dump.status.stringValue)")
         #expect(FileManager.default.fileExists(atPath: file.path))
@@ -305,3 +371,136 @@ extension AppTests {
     }
 }
 
+
+extension AppTests {
+    /// Two collections selected in the tree: Dump starts with them ticked and leaves the others out; the same, copied
+    /// into another database after the confirmation; then the archive restored with one of its two unticked.
+    @Test(.enabled(if: MongoLab.enabled && MongoToolCommand.find(.dump) != nil && MongoToolCommand.find(.restore) != nil))
+    func someCollectionsAreDumpedCopiedAndRestoredFromTheSheets() async throws {
+        let (main, _, mongo) = try await mongoWindow()
+        let id = mongo.saved.id, (copy, some) = ("lane_mongo_dump_copy_ui", "lane_mongo_dump_some")
+        _ = try await open(MongoTreeItem(database: "shop"), in: main, mongo)
+        let rows = try ["products", "reviews"].map { name in
+            main.sidebar.outline.row(forItem: try #require(main.sidebar.treeNodes[.mongo(id, MongoTreeItem(database: "shop", collection: name))]))
+        }
+        main.sidebar.outline.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
+        main.window?.orderFront(nil)
+        main.window?.makeFirstResponder(main.sidebar.outline)
+        let menu = MongoDumpMenu.shared
+        #expect(menu.target(in: main)?.database == "shop" && menu.selectedCollections(in: main)?.2 == ["products", "reviews"])
+        #expect(main.sidebar.treeMenu(rows.compactMap { main.sidebar.outline.item(atRow: $0) as? SidebarNode }).items
+            .contains { $0.action == Commands.mongoDump.action && menu.validateMenuItem($0) })
+
+        menu.dumpMongo(nil)
+        #expect(await eventually(timeout: 10) { ToolSheet.open.contains { $0 is MongoDumpSheet } })
+        let dump = try #require(ToolSheet.open.last as? MongoDumpSheet)
+        defer { dump.close() }
+        let view = try #require(dump.window?.contentView)
+        func control<T>(_ id: String, _ type: T.Type) throws -> T {
+            try #require(descendants(of: view).first { $0.accessibilityIdentifier() == id } as? T, "\(id)")
+        }
+        #expect(await eventually(timeout: 10) { dump.runButton.isEnabled }, "\(dump.runButton.toolTip ?? "")")
+        #expect(dump.picker.included.map(\.tables) == [["products", "reviews"]])
+        let command = try control("mongoDump.command", NSTextView.self)
+        #expect(command.string.contains("--db=shop --excludeCollection=customers --excludeCollection=orders "
+                                        + "--excludeCollection=paid_orders --archive --gzip"), "\(command.string)")
+        let folder = URL(fileURLWithPath: try scratch())
+        let file = folder.appendingPathComponent("shop-2026-12-08-1200.archive.gz")
+        dump.use(file)
+        dump.runButton.performClick(nil)
+        #expect(await eventually(timeout: 30) { !dump.running && dump.status.stringValue.hasPrefix("Dumped shop") }, "\(dump.status.stringValue)")
+        #expect(try MongoArchive.namespaces(in: file).sorted() == ["shop.products", "shop.reviews"])
+
+        // The same two into another database of this connection, after the confirmation: Cancel is the default.
+        let destination = try control("mongoDump.destination", NSPopUpButton.self)
+        destination.selectItem(at: 1)
+        _ = destination.target?.perform(destination.action, with: destination)
+        #expect(dump.runButton.title == "Copy…" && !dump.runButton.isEnabled, "\(dump.runButton.toolTip ?? "")")  // into itself
+        try control("mongoDump.into", NSTextField.self).stringValue = copy
+        dump.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        #expect(await eventually(timeout: 5) { dump.runButton.isEnabled }, "\(dump.runButton.toolTip ?? "")")
+        #expect(command.string.contains("mongorestore") && command.string.contains("--nsTo=\(copy).*"))
+        dump.runButton.performClick(nil)
+        let alert = try #require(await eventually(timeout: 5) { dump.window?.attachedSheet != nil } ? dump.window?.attachedSheet : nil)
+        let words = descendants(of: try #require(alert.contentView)).compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: " ")
+        #expect(words.contains("Copy 2 of 5 collections of “shop” into “\(copy)”"), "\(words)")
+        dump.window?.endSheet(alert, returnCode: .alertSecondButtonReturn)
+        #expect(await eventually(timeout: 60) { !dump.running && dump.status.stringValue.hasPrefix("Copied into") }, "\(dump.status.stringValue)")
+        let session = try await mongo.connection.session(.main)
+        #expect(try await session.listCollections(database: copy).map(\.name) == ["products", "reviews"])
+        #expect(try await session.estimatedCount(database: copy, collection: "reviews") == 800)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)
+            .filter { $0.hasPrefix("airsql-copy-") }.isEmpty)
+
+        // The archive restored under another name with reviews unticked: products alone.
+        main.window?.orderFront(nil)
+        menu.restoreMongo(nil)
+        #expect(await eventually(timeout: 10) { ToolSheet.open.last !== dump && ToolSheet.open.last is MongoDumpSheet })
+        let restore = try #require(ToolSheet.open.last as? MongoDumpSheet)
+        defer { restore.close() }
+        restore.use(file)
+        #expect(await eventually(timeout: 10) { restore.runButton.isEnabled }, "\(restore.runButton.toolTip ?? "")")
+        let reviews = try #require(restore.picker.databases.first?.tables.first { $0.name == "reviews" })
+        restore.picker.include(reviews, false)
+        restore.picker.onChange()
+        let restoreView = try #require(restore.window?.contentView)
+        try #require(descendants(of: restoreView).first { $0.accessibilityIdentifier() == "mongoDump.into" } as? NSTextField).stringValue = some
+        restore.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        restore.runButton.performClick(nil)
+        let confirm = try #require(await eventually(timeout: 5) { restore.window?.attachedSheet != nil } ? restore.window?.attachedSheet : nil)
+        let said = descendants(of: try #require(confirm.contentView)).compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: " ")
+        #expect(said.contains("1 of 2 collections of the file (its “shop”) into “\(some)”")
+                && said.contains("--nsInclude=shop.products '--nsFrom=shop.*'"), "\(said)")
+        restore.window?.endSheet(confirm, returnCode: .alertSecondButtonReturn)
+        #expect(await eventually(timeout: 30) { !restore.running && restore.status.stringValue.hasPrefix("Restored") }, "\(restore.status.stringValue)")
+        #expect(try await session.listCollections(database: some).map(\.name) == ["products"])
+        for database in [copy, some] { _ = try await session.command(BSONDocument([("dropDatabase", .int32(1))]), database: database) }
+        main.model.connector.disconnect(id)
+    }
+
+    /// mongo_dump and mongo_restore wait on the preview sheet, which the agent can't press; the person's press runs them.
+    /// Declined, nothing runs; a collection that isn't there and a read-only restore are refused before anyone is asked.
+    @Test(.enabled(if: MongoLab.enabled && MongoToolCommand.find(.dump) != nil && MongoToolCommand.find(.restore) != nil))
+    func anAgentsDumpAndRestoreRunOnlyAfterThePersonsPress() async throws {
+        let (main, harness, service, solo) = try await proposalWindow(try scratch())
+        defer { service.close() }
+        let copy = "lane_mongo_dump_agent"
+        func structured(_ reply: [String: Any]) -> [String: Any] { reply["structuredContent"] as? [String: Any] ?? [:] }
+        func message(_ reply: [String: Any]) -> String { ((reply["content"] as? [[String: Any]])?.first?["text"] as? String) ?? "" }
+        func send(_ tool: String, _ arguments: [String: Any]) -> Task<[String: Any], Never> {
+            Task { await service.handle(tool, arguments.merging(["connection": solo.name]) { a, _ in a }, client: "test agent") }
+        }
+        let file = URL(fileURLWithPath: try scratch()).appendingPathComponent("shop-agent.archive.gz").path
+        #expect(message(await send("mongo_dump", ["database": "shop", "collections": ["nope"], "file": file]).value).contains("has no nope"))
+
+        let dump = send("mongo_dump", ["database": "shop", "collections": ["products", "reviews"], "file": file])
+        #expect(await eventually(timeout: 10) { main.window?.attachedSheet != nil })
+        #expect(await agentCall(service, "press", ["id": "preview.run"]).error != nil)
+        #expect(await call(harness, "press", ["id": "preview.run"]).error == nil)
+        let dumped = structured(await dump.value)
+        #expect(dumped["file"] as? String == file && (dumped["bytes"] as? Int ?? 0) > 1000, "\(dumped)")
+        #expect(try MongoArchive.namespaces(in: URL(fileURLWithPath: file)).sorted() == ["shop.products", "shop.reviews"])
+        #expect(message(await send("mongo_dump", ["database": "shop", "file": file]).value).contains("exists already"))
+
+        let restore = send("mongo_restore", ["file": file, "collections": ["shop.products"], "into_database": copy])
+        #expect(await eventually(timeout: 10) { main.window?.attachedSheet != nil })
+        #expect(await call(harness, "press", ["id": "preview.run"]).error == nil)
+        let restored = structured(await restore.value)
+        #expect((restored["result"] as? String)?.hasPrefix("60 document(s) restored successfully") == true, "\(restored)")
+        let session = try await main.model.openMongo[solo.id]!.connection.session(.main)
+        #expect(try await session.listCollections(database: copy).map(\.name) == ["products"])
+
+        let declined = send("mongo_restore", ["file": file, "into_database": copy, "drop": true])
+        #expect(await eventually(timeout: 10) { main.window?.attachedSheet != nil })
+        #expect(await call(harness, "press", ["id": "preview.cancel"]).error == nil)
+        #expect(message(await declined.value).contains("declined"))
+        #expect(try await session.listCollections(database: copy).map(\.name) == ["products"])
+
+        let index = try #require(main.model.data.connections.firstIndex { $0.id == solo.id })
+        main.model.data.connections[index].readOnly = true
+        #expect(message(await send("mongo_restore", ["file": file]).value).contains("read-only"))
+        main.model.data.connections[index].readOnly = false
+        #expect(main.window?.attachedSheet == nil)
+        _ = try await session.command(BSONDocument([("dropDatabase", .int32(1))]), database: copy)
+    }
+}

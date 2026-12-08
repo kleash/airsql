@@ -75,6 +75,12 @@ Settings ▸ Safety says; nothing runs until you press Run (on a Production conn
 read-only connection refuses it. The agent gets back what the script printed and its errors. A script stops at its
 first error and what ran before stays: nothing is undone.
 
+An agent can also ask to dump a database, or some of its collections, with your own mongodump (every document, no row
+cap), and to restore an archive with your own mongorestore, all of it or the collections it names, into this connection
+or another one. That's how it backs up or moves large collections, or copies them from one server to another. AirSQL
+shows you the command and what it writes first, always; nothing runs until you press Dump or Restore (a restore on a
+Production connection asks you to type its name first), and a read-only connection refuses a restore.
+
 ## Agents in AirSQL's windows
 
 Agents can also work in AirSQL's windows as you do: open tabs, choose menu commands, fill in sheets, take screenshots.

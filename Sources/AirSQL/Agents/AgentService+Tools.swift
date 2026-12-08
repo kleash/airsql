@@ -220,6 +220,8 @@ extension AgentService {
         case "mongo_stats": return namespace + ".stats()"
         case "mongo_schema_sample": return namespace + " · schema sample"
         case "mongo_run_script": return database + " · run " + (arguments["name"] as? String ?? "script")
+        case "mongo_dump": return database + " · mongodump"
+        case "mongo_restore": return "mongorestore " + ((arguments["file"] as? String).map { ($0 as NSString).lastPathComponent } ?? "")
         case "mongo_open":
             return namespace + (arguments["pipeline"] == nil ? ".find(" + shell("filter") : ".aggregate(" + shell("pipeline")) + ") · proposed"
         default: return namespace
@@ -246,6 +248,8 @@ extension AgentService {
         case "mongo_distinct": return "\(reply["count"] as? Int ?? 0) values"
         case "mongo_schema_sample": return "\((reply["fields"] as? [Any])?.count ?? 0) fields"
         case "mongo_run_script": return reply["ok"] as? Bool == true ? "ran" : "stopped, status \(reply["status"] as? Int ?? 0)"
+        case "mongo_dump": return ToolSheet.bytes(Int64(reply["bytes"] as? Int ?? 0))
+        case "mongo_restore": return reply["result"] as? String ?? "restored"
         default: return "done"
         }
     }

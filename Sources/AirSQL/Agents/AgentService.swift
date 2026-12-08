@@ -127,6 +127,8 @@ final class AgentService {
             case "open_in_console": structured = try openInConsole(arguments)
             case "mongo_open": structured = try mongoOpen(arguments, client: client)
             case "mongo_run_script": structured = try await mongoRunScript(arguments, client: client)
+            case "mongo_dump": structured = try await mongoDump(arguments, client: client)
+            case "mongo_restore": structured = try await mongoRestore(arguments, client: client)
             case "read_console": structured = try readConsole(arguments)
             case _ where Self.uiTools.contains(tool):
                 let reply = await drive(tool, arguments, client: client)

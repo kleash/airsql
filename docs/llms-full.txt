@@ -1657,9 +1657,11 @@ No tools at all? Install MySQL's or MariaDB's client tools (for example `brew in
 
 **Tools ▸ Export…** (or right-click a connection ▸ Export…).
 
-1. Tick the databases or tables to export. Space ticks the selected rows; right-click for Include All, Include None and
-   Include Only These. The filter above the list shows only the tables with that text, each on its own line, so ticks
-   reach only what you see; what's ticked stays ticked when you clear it. One database exports without `CREATE DATABASE`, so you can restore it under any name; several
+1. Tick the databases or tables to export. Space ticks the selected rows; **All** and **None** tick or untick every row
+   shown, and right-click has Include Only These. The filter above the list shows only the tables with that text, each
+   on its own line, so ticks reach only what you see; what's ticked stays ticked when you clear it. A `*` stands for any
+   characters (`audit_*`), and a pasted list of names (one a line, or with commas or spaces between them) shows exactly
+   those. One database exports without `CREATE DATABASE`, so you can restore it under any name; several
    databases export whole, each with its own name.
 2. Choose the content (structure and data, structure only, data only) and the options: one consistent snapshot
    (`--single-transaction`), binary as hex, gzip, `DROP TABLE` before each table, and views, routines, triggers and
@@ -2078,6 +2080,12 @@ a go-live data fix it wrote. AirSQL shows you the script, the connection and the
 Settings ▸ Safety says; nothing runs until you press Run (on a Production connection, after typing its name), and a
 read-only connection refuses it. The agent gets back what the script printed and its errors. A script stops at its
 first error and what ran before stays: nothing is undone.
+
+An agent can also ask to dump a database, or some of its collections, with your own mongodump (every document, no row
+cap), and to restore an archive with your own mongorestore, all of it or the collections it names, into this connection
+or another one. That's how it backs up or moves large collections, or copies them from one server to another. AirSQL
+shows you the command and what it writes first, always; nothing runs until you press Dump or Restore (a restore on a
+Production connection asks you to type its name first), and a read-only connection refuses a restore.
 
 ## Agents in AirSQL's windows
 
@@ -2920,21 +2928,35 @@ AirSQL doesn't install them: if it finds none (where it looks for mongosh), it s
 page or `brew install mongodb-database-tools`. The user goes on the command line and the password in a private file
 only you can read (`--config`), removed when the tool ends; the sheet shows the exact command, which holds neither.
 
-A dump writes one database, or one of its collections, to one `.archive.gz` file (`--archive --gzip`), Downloads by
-default, with its size as it grows and Stop. A stopped or failed dump leaves no file.
+A dump writes one database, or the collections ticked of it, to one `.archive.gz` file (`--archive --gzip`), Downloads
+by default, with its size as it grows and Stop. A stopped or failed dump leaves no file. The list on the left has every
+collection of the database, ticked; select several collections in the tree (⌘-click, Shift-click) before Dump and only
+those start ticked. The filter above the list takes part of a name, a `*` for any characters (`audit_*`), or a pasted
+list of names (one a line, or with commas or spaces between them, such as a column copied from a spreadsheet), which
+shows exactly those; **All** and **None** tick or untick every collection shown, and space ticks the selected rows.
+mongodump takes one collection at most, so several are dumped by leaving out the others (`--excludeCollection`).
 
-A restore reads an archive back into the server: every database in it under its own name, or, with a database typed in
-**Into database**, only the file's database named in **From database** (filled in from the file's name) under the new
-name. **Drop each collection first** (`--drop`, off, in red) deletes each of the file's collections on the server, with
-its documents and indexes, before restoring it. Without it only documents with new `_id`s are inserted: those already
-there are skipped, not replaced, and a time-series collection that already exists stops the restore. Before it runs,
-AirSQL asks, showing the command, the server and what it writes. A restore that stops or fails stays partly applied. A
-read-only connection can't be restored into.
+**Send to** copies the collections into a database of a connected MongoDB connection instead, this one or another
+(from a server reached over SSH into a local one, say): **Into database** (empty keeps the name) and **Drop each
+collection first**. **Copy…** asks first, with both commands; mongodump writes a temporary file that mongorestore
+reads into the other connection, and the file goes when it ends.
+
+A restore reads an archive back into the server. The list shows what the file holds, by database, every collection
+ticked, with the same filter: untick what to leave out (`--nsInclude` for each one ticked). Every database goes in
+under its own name, or, with a database typed in **Into database**, only the file's database named in **From
+database** (filled in from the file) under the new name. **Drop each collection first** (`--drop`, off, in red) deletes
+each collection on the server, with its documents and indexes, before restoring it. Without it only documents with new
+`_id`s are inserted: those already there are skipped, not replaced, and a time-series collection that already exists
+stops the restore. Before it runs, AirSQL asks, showing the command, the server and what it writes. A restore that
+stops or fails stays partly applied. A read-only connection can't be restored into.
 
 The tools know only one way to go without the certificate check, `--tlsInsecure`, which skips all of it. So over an SSH
 or proxy route with TLS (the tools reach one server through a socket on this Mac and can't check its name), with Verify
 CA, or with a certificate you trusted in AirSQL and no authority's file, the sheet says why it can't check and offers
-**Run without checking the certificate**, for one run, noted in the SQL log. Agents can't dump or restore.
+**Run without checking the certificate**, for one run, noted in the SQL log.
+
+Agents can ask to dump and restore too (`mongo_dump`, `mongo_restore`): you see the command, and nothing runs
+until you press Dump or Restore.
 
 
 ---
@@ -3430,9 +3452,10 @@ databases and `system.*` collections; a negative skip or limit. Every command ca
 a watchdog stops one that runs on. On a replica set or a mongos the reads run inside a transaction that is always
 aborted, so even a write that got past the check is refused by the server; there, `$collStats` and `$indexStats`
 stages fail (use `mongo_stats`). To change data, propose it with `mongo_open`, or run a mongosh script the person
-approves with `mongo_run_script`: no tool writes on its own.
-Dump with mongodump… and Restore with mongorestore… are not for agents: through the UI tools they are refused ("Only the
-person at the Mac can run mongodump.").
+approves with `mongo_run_script`: no tool writes on its own. To back up or move whole collections, past the row cap,
+use `mongo_dump` and `mongo_restore`, which the person approves too. Dump with mongodump… and Restore with
+mongorestore… in AirSQL's windows are not for agents: through the UI tools they are refused ("Only the person at the Mac
+can run mongodump.").
 
 `mongo_find` and `mongo_aggregate` take `to_file: true` (Schema + read + analytics): the documents, up to the row
 cap, go to a new file in AirSQL's agent export folder, one relaxed Extended JSON document a line (`.jsonl`, nothing
@@ -3505,6 +3528,27 @@ nothing ran.`). It stops at the first error: `ok` false, `status` not 0, and wha
 printed, then its errors (the last 200 KB, `truncated` when longer). Refused on a read-only connection, with no
 mongosh on the Mac, or when the connection isn't connected. Needs Schema + read. Send a script that prints what it
 did (counts, ids), so the reply says it; for a check, a script that only reads.
+
+### mongo_dump and mongo_restore
+
+`mongo_dump {connection, database, collections?, file?}` → `{connection, database, file, bytes}`: dumps `database`, or
+only the `collections` named of it, with the person's own mongodump, every document (no row cap), to one archive
+(`mongodump --archive --gzip`). `file` is an absolute path ending `.archive.gz` that doesn't exist yet (default: the
+person's Downloads folder, named after the database and the time).
+
+`mongo_restore {connection, file, collections?, from_database?, into_database?, drop?}` → `{connection, file, result}`:
+restores an archive mongodump wrote into the connection with the person's own mongorestore: every collection in it, or
+only the `collections` named, as `database.collection`; with `into_database`, only `from_database` (default: the
+file's only database) goes in, under that name. Without `drop`, documents whose `_id` is there already are skipped,
+not replaced; with `drop: true`, each collection restored is dropped first. `result` is mongorestore's count of
+documents restored and failed. A restore that stops or fails stays partly applied.
+
+Both always wait for the person at the Mac, who sees the exact command (no password in it) and presses Dump or Restore
+(on a Production connection, a restore asks them to type its name); declined, nothing runs. To copy collections from
+one connection to another, dump them, then restore the file into the other connection. Where the tools can't check the
+server's certificate (over an SSH or proxy route with TLS, say), the person is told so, and their press runs it with
+`--tlsInsecure`. Refused when the tool isn't on the Mac, on a connection that isn't connected, with AWS IAM login, and
+(a restore) on a read-only connection. Needs Schema + read.
 
 Watch Changes tabs (a collection's or database's change stream) are not for agents: `context` doesn't list them and no
 tool watches; to see what changed, run `mongo_find` again (on a field such as `updatedAt`).

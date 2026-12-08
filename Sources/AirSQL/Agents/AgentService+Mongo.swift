@@ -228,3 +228,165 @@ extension AgentService {
                 "truncated": output.count > limit]
     }
 }
+
+/// mongo_dump and mongo_restore: the person's own tools, as Dump with mongodump… and Restore with mongorestore… run them,
+/// each after the person pressed its button on the SQL preview sheet, always: a dump carries every document out of the
+/// server, a restore writes. A certificate the tools can't check goes unchecked only with that press, which says so.
+extension AgentService {
+    /// The connected MongoDB connection an agent's dump or restore runs on, with its login as connected; the tool's
+    /// program; and the window to ask in.
+    private func mongoToolTarget(_ arguments: [String: Any], _ name: String,
+                                 _ tool: MongoToolCommand.Tool) async throws -> (SavedConnection, OpenMongoConnection, String, NSWindow) {
+        let saved = try target(arguments).saved
+        guard saved.engine == .mongodb else {
+            throw AirSQLError(.other, "“\(saved.displayName)” is a \(saved.engine.title) connection: \(name) is for MongoDB.")
+        }
+        guard saved.agentAccess.rank >= AgentAccess.schemaRead.rank else {
+            throw AirSQLError(.accessDenied, "“\(saved.displayName)” allows agents \(saved.agentAccess.title) access, and \(name) "
+                              + "needs Schema + read. Only the person at the Mac can change that (Settings ▸ Agents).")
+        }
+        guard let open = model.openMongo[saved.id] else {
+            throw AirSQLError(.disconnected, "“\(saved.displayName)” isn't connected: ask the person to connect it in AirSQL.")
+        }
+        guard !saved.mongoAWS else { throw AirSQLError(.other, MongoToolCommand.awsRefusal + ".") }
+        if tool == .restore, saved.readOnly {
+            throw AirSQLError(.readOnly, "“\(saved.displayName)” is read-only, and a restore writes: nothing ran.")
+        }
+        guard let program = await Task.detached(operation: { MongoToolCommand.find(tool) }).value else {
+            throw AirSQLError(.notFound, "\(tool.rawValue) isn't installed: AirSQL runs the person's own MongoDB Database Tools. "
+                              + "Ask them to install them (brew install mongodb-database-tools).")
+        }
+        guard model.data.settings.agentsAllowed, let window = main?.window else {
+            throw AirSQLError(.readOnly, "AirSQL has nowhere to ask the person at the Mac: nothing ran.")
+        }
+        return (MongoDumpSheet.login(open, model: model), open, program, window)
+    }
+
+    /// `scope`'s command on `open`, through its route's socket; unchecked where the tools can't check the certificate,
+    /// which the preview then says.
+    private func mongoToolCommand(_ program: String, _ saved: SavedConnection, _ open: OpenMongoConnection,
+                                  scope: [String]) async throws -> MongoToolCommand {
+        let (route, primary) = (open.connection.route, open.server.primary)
+        let socket = try await Task.detached { try MongoShell.socket(route, saved: saved, primary: primary) }.value
+        var command = MongoToolCommand(program: program, saved: saved, socket: socket, scope: scope)
+        command.unchecked = command.tlsProblem != nil
+        return command
+    }
+
+    private func ask(_ command: MongoToolCommand, line: String, heading: String, caption: String, action: String,
+                     destructive: Bool, saved: SavedConnection, client: String, window: NSWindow) async throws {
+        var preview = SQLPreviewRequest(change: ChangeSQL(title: "Agent", statements: [line], connection: saved.id),
+                                        heading: heading, caption: caption)
+        preview.agent = client
+        preview.actionTitle = action
+        preview.destructive = destructive
+        preview.shellCommands = true
+        preview.typeToConfirm = destructive && saved.isProduction ? saved.displayName : nil
+        if let problem = command.tlsProblem {
+            preview.warnings = [problem + " It runs with --tlsInsecure: encrypted, but the server's certificate isn't checked."]
+        }
+        guard await AgentGuard.ask(preview, connection: saved, on: window) else { throw AirSQLError(.cancelled, AgentGate.declined) }
+        if command.unchecked {
+            let (text, context) = ("\(command.program.split(separator: "/").last ?? "") run without checking the server's certificate "
+                                   + "(--tlsInsecure), as \(client) asked and the person approved", saved.displayName + " tools")
+            DispatchQueue.global(qos: .utility).async { SQLLog.shared.note(text, context: context) }
+        }
+    }
+
+    private func text(_ arguments: [String: Any], _ key: String) -> String? {
+        (arguments[key] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// mongo_dump: the database, or the collections named of it, to one archive.
+    func mongoDump(_ arguments: [String: Any], client: String) async throws -> [String: Any] {
+        let (saved, open, program, window) = try await mongoToolTarget(arguments, "mongo_dump", .dump)
+        guard let database = text(arguments, "database") else { throw AirSQLError(.other, "mongo_dump needs database: the one to dump.") }
+        let all = try await open.connection.session(.main).listCollections(database: database).map(\.name).filter { !$0.hasPrefix("system.") }
+        var collections: [String]?
+        if let named = arguments["collections"] {
+            guard let names = named as? [String], !names.isEmpty else {
+                throw AirSQLError(.other, "collections is a list of the collections to dump; leave it out to dump every one.")
+            }
+            let unknown = names.filter { !all.contains($0) }
+            guard unknown.isEmpty else { throw AirSQLError(.notFound, "“\(database)” has no \(unknown.joined(separator: ", ")).") }
+            collections = names
+        }
+        let url: URL
+        if let path = text(arguments, "file") {
+            url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+            guard path.hasPrefix("/") || path.hasPrefix("~"), url.lastPathComponent.hasSuffix(".archive.gz") else {
+                throw AirSQLError(.other, "file is an absolute path ending .archive.gz.")
+            }
+            let (exists, folder) = await Task.detached {
+                (FileManager.default.fileExists(atPath: url.path), FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
+            }.value
+            guard !exists else { throw AirSQLError(.other, "\(url.path) exists already: name a new file.") }
+            guard folder else { throw AirSQLError(.notFound, "There is no folder \(url.deletingLastPathComponent().path).") }
+        } else {
+            let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSHomeDirectory())
+            let name = database + (collections?.count == 1 ? "." + collections![0] : "")
+            url = folder.appendingPathComponent(String(ExportSheet.fileName(name, gzip: false).dropLast(".sql".count)) + ".archive.gz")
+        }
+        let command = try await mongoToolCommand(program, saved, open, scope: MongoToolCommand.dumpScope(database: database, collections: collections, of: all))
+        let password = saved.mongoX509 ? nil : open.connection.password
+        let what = collections.map { "\($0.count) of the \(all.count) collections of “\(database)”" } ?? "every collection of “\(database)”"
+        try await ask(command, line: command.display(password: password != nil) + " > " + ToolCommand.shellWord(url.path),
+                      heading: "Dump \(database) for \(client)?",
+                      caption: "\(client) asks to dump \(what) on \(saved.displayName) with your mongodump, every document, into "
+                        + "\(url.path). Nothing on the server changes.", action: "Dump", destructive: false, saved: saved,
+                      client: client, window: window)
+        let cancellation = Cancellation()
+        let activity = model.activity.start("Agent: dump \(database) from \(saved.displayName)", connection: saved.id) { cancellation.cancel() }
+        defer { activity.end() }
+        let bytes = try await command.dump(password: password, to: url, cancellation: cancellation) { _ in }
+        return ["connection": saved.displayName, "database": database, "file": url.path, "bytes": Int(bytes)]
+    }
+
+    /// mongo_restore: an archive, or the namespaces named of it, into the server; one database under another name.
+    func mongoRestore(_ arguments: [String: Any], client: String) async throws -> [String: Any] {
+        let (saved, open, program, window) = try await mongoToolTarget(arguments, "mongo_restore", .restore)
+        guard let path = text(arguments, "file"), path.hasPrefix("/") || path.hasPrefix("~") else {
+            throw AirSQLError(.other, "mongo_restore needs file: the archive's absolute path.")
+        }
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        let namespaces = try await Task.detached { try MongoArchive.namespaces(in: url) }.value
+        var only: [String]?
+        if let named = arguments["collections"] {
+            guard let names = named as? [String], !names.isEmpty else {
+                throw AirSQLError(.other, "collections is a list of the file's namespaces (database.collection); leave it out to restore all.")
+            }
+            let unknown = names.filter { !namespaces.contains($0) }
+            guard unknown.isEmpty else { throw AirSQLError(.notFound, "\(url.lastPathComponent) has no \(unknown.joined(separator: ", ")).") }
+            only = names
+        }
+        var rename: (from: String, to: String)?
+        if let into = text(arguments, "into_database") {
+            let databases = Set(namespaces.map { MongoDumpSheet.split($0).0 })
+            guard let from = text(arguments, "from_database") ?? (databases.count == 1 ? databases.first : nil) else {
+                throw AirSQLError(.other, "The file holds \(databases.sorted().joined(separator: ", ")): name the one to restore in from_database.")
+            }
+            guard databases.contains(from) else { throw AirSQLError(.notFound, "\(url.lastPathComponent) has no database \(from).") }
+            rename = (from, into)
+        }
+        let drop = arguments["drop"] as? Bool ?? false
+        let command = try await mongoToolCommand(program, saved, open, scope: MongoToolCommand.restoreScope(
+            rename: rename, only: only, drop: drop, gzip: url.pathExtension == "gz"))
+        let password = saved.mongoX509 ? nil : open.connection.password
+        let what = (only.map { "\($0.count) of the \(namespaces.count) collections" } ?? "every collection") + " of \(url.lastPathComponent)"
+            + (rename.map { ", “\($0.from)” going into “\($0.to)”," } ?? "")
+        try await ask(command, line: command.display(password: password != nil) + " < " + ToolCommand.shellWord(url.path),
+                      heading: "Restore into \(saved.displayName) for \(client)?",
+                      caption: "\(client) asks to restore \(what) on \(saved.displayName) with your mongorestore. "
+                        + (drop ? "Each of those collections is dropped first, with its documents and indexes. "
+                           : "Documents whose _id is there already are skipped. ")
+                        + "A restore that stops or fails stays partly applied.",
+                      action: drop ? "Drop and Restore" : "Restore", destructive: true, saved: saved, client: client, window: window)
+        let cancellation = Cancellation()
+        let activity = model.activity.start("Agent: restore \(url.lastPathComponent) into \(saved.displayName)", connection: saved.id) {
+            cancellation.cancel()
+        }
+        defer { activity.end() }
+        let said = try await command.restore(password: password, from: url, cancellation: cancellation) { _ in }
+        return ["connection": saved.displayName, "file": url.path, "result": said ?? ""]
+    }
+}

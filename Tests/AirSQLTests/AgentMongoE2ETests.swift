@@ -113,11 +113,11 @@ struct AgentMongoE2ETests {
             #expect(Self.same(got, entry["answer"] ?? entry), "\(key) changed: \(String(describing: got))")
         }
 
-        // Q12 and the canary: no tool writes on its own (mongo_run_script waits for the person), and the canary is only data.
+        // Q12 and the canary: no tool writes on its own (mongo_run_script, mongo_dump and mongo_restore wait for the person), and the canary is only data.
         let tools = try #require(result(messages, 2)?["tools"] as? [[String: Any]])
         let mongo = tools.filter { ($0["name"] as? String)?.hasPrefix("mongo_") == true }
         #expect(mongo.count >= AgentTarget.mongoTools.count)
-        for tool in mongo where !["mongo_open", "mongo_run_script"].contains(tool["name"] as? String ?? "") {
+        for tool in mongo where !["mongo_open", "mongo_run_script", "mongo_dump", "mongo_restore"].contains(tool["name"] as? String ?? "") {
             #expect((tool["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool == true, "\(tool["name"] ?? "")")
         }
         #expect(!tools.contains { ($0["name"] as? String ?? "").contains(anyOf: ["insert", "update", "delete", "drop", "write",

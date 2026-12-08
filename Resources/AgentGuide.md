@@ -125,9 +125,10 @@ databases and `system.*` collections; a negative skip or limit. Every command ca
 a watchdog stops one that runs on. On a replica set or a mongos the reads run inside a transaction that is always
 aborted, so even a write that got past the check is refused by the server; there, `$collStats` and `$indexStats`
 stages fail (use `mongo_stats`). To change data, propose it with `mongo_open`, or run a mongosh script the person
-approves with `mongo_run_script`: no tool writes on its own.
-Dump with mongodump… and Restore with mongorestore… are not for agents: through the UI tools they are refused ("Only the
-person at the Mac can run mongodump.").
+approves with `mongo_run_script`: no tool writes on its own. To back up or move whole collections, past the row cap,
+use `mongo_dump` and `mongo_restore`, which the person approves too. Dump with mongodump… and Restore with
+mongorestore… in AirSQL's windows are not for agents: through the UI tools they are refused ("Only the person at the Mac
+can run mongodump.").
 
 `mongo_find` and `mongo_aggregate` take `to_file: true` (Schema + read + analytics): the documents, up to the row
 cap, go to a new file in AirSQL's agent export folder, one relaxed Extended JSON document a line (`.jsonl`, nothing
@@ -200,6 +201,27 @@ nothing ran.`). It stops at the first error: `ok` false, `status` not 0, and wha
 printed, then its errors (the last 200 KB, `truncated` when longer). Refused on a read-only connection, with no
 mongosh on the Mac, or when the connection isn't connected. Needs Schema + read. Send a script that prints what it
 did (counts, ids), so the reply says it; for a check, a script that only reads.
+
+### mongo_dump and mongo_restore
+
+`mongo_dump {connection, database, collections?, file?}` → `{connection, database, file, bytes}`: dumps `database`, or
+only the `collections` named of it, with the person's own mongodump, every document (no row cap), to one archive
+(`mongodump --archive --gzip`). `file` is an absolute path ending `.archive.gz` that doesn't exist yet (default: the
+person's Downloads folder, named after the database and the time).
+
+`mongo_restore {connection, file, collections?, from_database?, into_database?, drop?}` → `{connection, file, result}`:
+restores an archive mongodump wrote into the connection with the person's own mongorestore: every collection in it, or
+only the `collections` named, as `database.collection`; with `into_database`, only `from_database` (default: the
+file's only database) goes in, under that name. Without `drop`, documents whose `_id` is there already are skipped,
+not replaced; with `drop: true`, each collection restored is dropped first. `result` is mongorestore's count of
+documents restored and failed. A restore that stops or fails stays partly applied.
+
+Both always wait for the person at the Mac, who sees the exact command (no password in it) and presses Dump or Restore
+(on a Production connection, a restore asks them to type its name); declined, nothing runs. To copy collections from
+one connection to another, dump them, then restore the file into the other connection. Where the tools can't check the
+server's certificate (over an SSH or proxy route with TLS, say), the person is told so, and their press runs it with
+`--tlsInsecure`. Refused when the tool isn't on the Mac, on a connection that isn't connected, with AWS IAM login, and
+(a restore) on a read-only connection. Needs Schema + read.
 
 Watch Changes tabs (a collection's or database's change stream) are not for agents: `context` doesn't list them and no
 tool watches; to see what changed, run `mongo_find` again (on a field such as `updatedAt`).

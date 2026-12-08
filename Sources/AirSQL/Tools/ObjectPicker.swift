@@ -9,6 +9,8 @@ final class PickerNode {
     let rows: Int64
     let bytes: Int64
     let isView: Bool
+    /// What the row says at its end instead of its rows (a MongoDB collection's kind).
+    var note: String?
     var tables: [PickerNode] = []
     var included = false
     weak var parent: PickerNode?
@@ -71,10 +73,17 @@ final class ObjectPicker: NSObject, NSOutlineViewDataSource, NSOutlineViewDelega
     /// What the outline lists at its top: the databases or, while filtering, the matching tables alone, so that a tick
     /// never reaches a table the filter hides.
     private var roots: [PickerNode] = []
-    private lazy var filter = ListFilter("Filter", id: "tools.filter", tip: "Type part of a name to show only those tables; what is ticked stays ticked",
-                                         list: outline) { [weak self] in self?.applyFilter() }
+    private(set) lazy var filter = ListFilter("Filter", id: "tools.filter",
+                                              tip: "Type part of a name, use * for any characters, or paste a list of names to show "
+                                                + "only those; what is ticked stays ticked", list: outline) { [weak self] in self?.applyFilter() }
+    private lazy var allButton = button("All", id: "tools.includeShown", tip: "Tick every row shown (with a filter, only those)",
+                                        target: self, action: #selector(includeAll(_:)))
+    private lazy var noneButton = button("None", id: "tools.leaveOutShown", tip: "Untick every row shown (with a filter, only those)",
+                                         target: self, action: #selector(includeNone(_:)))
     /// After each change of what is included.
     var onChange: () -> Void = {}
+    /// What a database's rows count ("collection" on MongoDB).
+    var noun = "table"
 
     override init() {
         super.init()
@@ -109,13 +118,18 @@ final class ObjectPicker: NSObject, NSOutlineViewDataSource, NSOutlineViewDelega
     func view(height: CGFloat) -> NSView {
         let box = SurfaceView(.content, radius: Radius.card, border: .separatorColor)
         box.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(filter)
+        allButton.controlSize = .small
+        noneButton.controlSize = .small
+        let top = NSStackView(views: [filter, allButton, noneButton])
+        top.spacing = Spacing.half
+        top.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(top)
         box.addSubview(scroll)
         NSLayoutConstraint.activate([
-            filter.topAnchor.constraint(equalTo: box.topAnchor, constant: Radius.card),
-            filter.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: Radius.card),
-            filter.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -Radius.card),
-            scroll.topAnchor.constraint(equalTo: filter.bottomAnchor, constant: Spacing.half),
+            top.topAnchor.constraint(equalTo: box.topAnchor, constant: Radius.card),
+            top.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: Radius.card),
+            top.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -Radius.card),
+            scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: Spacing.half),
             scroll.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: Radius.card),
             scroll.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -Radius.card),
             scroll.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -Radius.card),
@@ -130,12 +144,28 @@ final class ObjectPicker: NSObject, NSOutlineViewDataSource, NSOutlineViewDelega
         if let node = databases.first(where: { $0.name == expanding }) { outline.expandItem(node) }
     }
 
+    /// Whether the filter shows `name`: one word, a name holding it; several (a pasted list, by lines, commas or
+    /// spaces), those names exactly; a `*` stands for any characters. Case and accents are ignored.
+    static func shows(_ name: String, filter: String) -> Bool {
+        let words = filter.split { $0.isWhitespace || $0 == "," }.map(String.init)
+        guard !words.isEmpty else { return true }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        return words.contains { word in
+            if word.contains("*") {
+                let pattern = "^" + word.split(separator: "*", omittingEmptySubsequences: false)
+                    .map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: ".*") + "$"
+                return name.range(of: pattern, options: options.union(.regularExpression)) != nil
+            }
+            return words.count == 1 ? name.range(of: word, options: options) != nil : name.compare(word, options: options) == .orderedSame
+        }
+    }
+
     private func applyFilter() {
-        let text = filter.stringValue
+        let text = filter.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         roots = text.isEmpty ? databases : databases.flatMap { database -> [PickerNode] in
-            let whole = GridFilter.matches(text, [database.name])
+            let whole = Self.shows(database.name, filter: text)
             if database.tables.isEmpty { return whole ? [database] : [] }
-            return database.tables.filter { whole || GridFilter.matches(text, [$0.name]) }
+            return database.tables.filter { whole || Self.shows($0.name, filter: text) }
         }
         outline.deselectAll(nil)
         outline.reloadData()
@@ -147,6 +177,8 @@ final class ObjectPicker: NSObject, NSOutlineViewDataSource, NSOutlineViewDelega
         get { outline.isEnabled }
         set {
             outline.isEnabled = newValue
+            allButton.isEnabled = newValue
+            noneButton.isEnabled = newValue
             outline.toolTip = newValue ? "Tick what to include; space ticks the selected rows" : "It is running: wait for it, or Stop it"
             outline.reloadData()
         }
@@ -268,7 +300,7 @@ final class ObjectPicker: NSObject, NSOutlineViewDataSource, NSOutlineViewDelega
         guard let node = item as? PickerNode else { return nil }
         let cell = outlineView.makeView(withIdentifier: PickerCell.id, owner: nil) as? PickerCell ?? PickerCell()
         // Listed alone while filtering, a table says which database it's in.
-        cell.name.stringValue = node.isDatabase || filter.stringValue.isEmpty ? node.name : node.database + "." + node.name
+        cell.name.stringValue = node.isDatabase || filter.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? node.name : node.database + "." + node.name
         cell.name.toolTip = cell.name.stringValue
         cell.name.textColor = isEnabled ? .labelColor : .disabledControlTextColor
         cell.box.setAccessibilityLabel(node.name)
@@ -279,9 +311,9 @@ final class ObjectPicker: NSObject, NSOutlineViewDataSource, NSOutlineViewDelega
         cell.box.action = #selector(boxClicked(_:))
         cell.box.setAccessibilityIdentifier("tools.include." + node.name)
         cell.box.toolTip = node.isDatabase ? "Include every table of \(node.name)" : "Include \(node.name)"
-        cell.detail.stringValue = node.isDatabase ? Self.count(node.tables.count, "table")
-            : node.isView ? "view" : Self.compact(node.rows) + " rows"
-        cell.detail.toolTip = node.isDatabase ? nil : node.isView ? "A view: its definition is exported, not rows"
+        cell.detail.stringValue = node.note ?? (node.isDatabase ? Self.count(node.tables.count, noun)
+            : node.isView ? "view" : Self.compact(node.rows) + " rows")
+        cell.detail.toolTip = node.note != nil || node.isDatabase ? nil : node.isView ? "A view: its definition is exported, not rows"
             : "About \(node.rows) rows, \(ToolSheet.bytes(node.bytes)) of data"
         return cell
     }

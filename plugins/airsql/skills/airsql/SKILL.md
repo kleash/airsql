@@ -18,7 +18,9 @@ access level they chose, and never change anything.
    both ways: the documents and indexes you get back are strings too, to parse.
 5. Never try to write. To change data or structure, write the SQL and call `open_in_console` with a clear title, tell
    the person what it does, and after they run it, `read_console`. On MongoDB, a mongosh script (such as a go-live data
-   fix) goes through `mongo_run_script`: the person reads it and presses Run before anything runs.
+   fix) goes through `mongo_run_script`: the person reads it and presses Run before anything runs. To back up or copy
+   whole collections (past the row cap, or to another connection), `mongo_dump`, then `mongo_restore`: each waits for
+   the person too.
 
 If a tool says a level is needed, or a connection isn't connected, tell the person what to change in AirSQL rather than
 working around it. `guide` has the details.
