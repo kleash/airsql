@@ -90,9 +90,10 @@ public final class MongoRoute: @unchecked Sendable {
         }
 
         guard let askpass else { throw AirSQLError(.other, "This route's SSH needs somewhere to ask for passwords.") }
-        if saved.route == .sshProxy, lock.locked({ firstHop == nil }), let first = saved.sshHops.first {
-            let relay = try ProxyRelay(socket: base + ".proxy", proxy: saved.proxy, password: proxyPassword,
-                                       host: first.host, port: first.port ?? 22)
+        if saved.route == .sshProxy, lock.locked({ firstHop == nil }) {
+            let relay = try wait { [saved, base, proxyPassword] in
+                try await ProxyRelay.firstHop(of: saved, socket: base + ".proxy", password: proxyPassword)
+            }
             lock.locked { firstHop = relay }
         }
         if lock.locked({ discovering && tunnel != nil }) {
@@ -159,10 +160,11 @@ public final class MongoRoute: @unchecked Sendable {
         }
     }
 
+    private final class Box<T>: @unchecked Sendable { var result: Result<T, Error>? }
+
     /// Runs `body` (Tunnel.open) to the end on this thread; `close` cancels it.
-    private func wait(_ body: @escaping @Sendable () async throws -> Tunnel) throws -> Tunnel {
-        final class Box: @unchecked Sendable { var result: Result<Tunnel, Error>? }
-        let done = DispatchSemaphore(value: 0), box = Box()
+    private func wait<T>(_ body: @escaping @Sendable () async throws -> T) throws -> T {
+        let done = DispatchSemaphore(value: 0), box = Box<T>()
         let task = Task {
             do { box.result = .success(try await body()) } catch { box.result = .failure(error) }
             done.signal()

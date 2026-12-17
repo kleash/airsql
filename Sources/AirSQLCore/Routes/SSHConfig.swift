@@ -52,6 +52,25 @@ public enum SSHConfig {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    /// Where ssh itself would connect for the first hop (`ssh -G`): a Host of ~/.ssh/config becomes its HostName and Port,
+    /// which a proxy can't know. (AirSCP's ProxyCommand gets them from ssh as %h and %p.)
+    static func firstHopAddress(_ connection: SavedConnection) async throws -> (host: String, port: Int) {
+        if let problem = problem(with: connection) { throw AirSQLError(.other, problem) }
+        let hop = connection.sshHops[0]
+        try RouteFolder.prepare()
+        let path = RouteFolder.base(for: connection.id) + "-" + UUID().uuidString.prefix(8) + ".lookup"
+        try text(for: connection).write(toFile: path, atomically: true, encoding: .utf8)
+        defer { unlink(path) }
+        let result = await Runner.run(["/usr/bin/ssh", "-G", "-F", path, "--", hop.host])
+        func value(_ key: String) -> String? {
+            result.output.split(separator: "\n").first { $0.hasPrefix(key + " ") }.map { String($0.dropFirst(key.count + 1)) }
+        }
+        guard result.status == 0, let host = value("hostname"), let port = value("port").flatMap({ Int($0) }) else {
+            throw ErrorMapping.ssh(result.stderr, status: result.status)
+        }
+        return (host, port)
+    }
+
     /// A value as ssh_config reads it: in double quotes when it has a space (ssh_config has no way to write a quote).
     static func value(_ text: String) -> String {
         text.contains(where: { $0.isWhitespace }) ? "\"" + text + "\"" : text

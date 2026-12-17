@@ -24,6 +24,7 @@ final class ConnectionEditor: NSWindowController, NSWindowDelegate {
     var draft: SavedConnection {
         didSet {
             routePathLabel?.stringValue = routePath
+            if testTask == nil { resetTestButtons() }
             if draft.tls != oldValue.tls { tlsFollowsHost = false } else if tlsFollowsHost { draft.tls.mode = Self.tlsMode(for: draft) }
         }
     }
@@ -44,6 +45,7 @@ final class ConnectionEditor: NSWindowController, NSWindowDelegate {
     private let holder = NSView()
     let status = label("", font: .systemFont(ofSize: 11.5), color: .secondaryLabelColor, wraps: true)
     private(set) var testButton: NSButton!
+    private(set) var testRouteButton: NSButton!
     private var testTask: Task<Void, Never>?
     private let done: (SavedConnection, Bool) -> Void
     /// What the current tab's controls need kept: their targets (`bind`), the startup SQL's delegate.
@@ -121,8 +123,9 @@ final class ConnectionEditor: NSWindowController, NSWindowDelegate {
     }
 
     private func buttonRow() -> NSView {
-        testButton = button("Test Connection", id: "editor.test", tip: "Connect with these settings, report each hop, then "
-                            + "disconnect; nothing is saved", target: self, action: #selector(test(_:)))
+        testButton = button("", id: "editor.test", tip: "", target: self, action: #selector(test(_:)))
+        testRouteButton = button("", id: "editor.testRoute", tip: "", target: self, action: #selector(testRoute(_:)))
+        resetTestButtons()
         let cancel = button("Cancel", id: "editor.cancel", tip: "Close without saving: nothing changes", target: self,
                             action: #selector(cancel(_:)))
         cancel.keyEquivalent = "\u{1b}"
@@ -133,7 +136,7 @@ final class ConnectionEditor: NSWindowController, NSWindowDelegate {
         connect.keyEquivalent = "\r"
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let row = NSStackView(views: [helpButton(.connections), testButton, spacer, cancel, save, connect])
+        let row = NSStackView(views: [helpButton(.connections), testButton, testRouteButton, spacer, cancel, save, connect])
         row.spacing = Spacing.unit
         row.translatesAutoresizingMaskIntoConstraints = false
         return row
@@ -382,21 +385,65 @@ final class ConnectionEditor: NSWindowController, NSWindowDelegate {
 
     // MARK: Test Connection
 
-    @objc private func test(_ sender: Any?) {
+    private func resetTestButtons() {
+        testButton.title = "Test Connection"
+        testButton.toolTip = "Connect with these settings, report each hop, then disconnect; nothing is saved"
+        testButton.isEnabled = true
+        testRouteButton.title = "Test Route"
+        testRouteButton.isEnabled = draft.route != .direct
+        testRouteButton.toolTip = draft.route == .direct
+            ? "Direct has no proxy or SSH host to test: choose a route in the SSH and Proxy tab, or use Test Connection"
+            : "Check the proxy, each SSH host and that each database server can be reached, without logging in to the database"
+    }
+
+    /// Makes `button` the test's Stop; false when it was one (the test is stopped) or the draft isn't ready.
+    private func startTest(_ button: NSButton) -> Bool {
         if testTask != nil {
             testTask?.cancel()
             model.connector.cancelTest(draft.id)
-            return finishTest(nil, error: nil)
+            finishTest(nil, error: nil)
+            return false
         }
         window?.makeFirstResponder(nil)
         if let problem {
             status.textColor = .statusBad
             status.stringValue = problem
-            return
+            return false
         }
-        testButton.title = "Stop Test"
-        testButton.toolTip = "Stop testing the connection"
+        for other in [testButton!, testRouteButton!] where other !== button {
+            other.isEnabled = false
+            other.toolTip = "A test is running: stop it first"
+        }
+        button.title = "Stop Test"
+        button.toolTip = "Stop testing the connection"
         status.textColor = .secondaryLabelColor
+        return true
+    }
+
+    @objc private func testRoute(_ sender: Any?) {
+        guard startTest(testRouteButton) else { return }
+        let draft = self.draft, proxy = proxyPassword.isEmpty ? nil : proxyPassword
+        testTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await self.model.connector.testRoute(draft, proxyPassword: proxy, on: self.window) { text in
+                    guard self.testTask != nil else { return }  // stopped
+                    self.status.stringValue = text
+                    self.fitWindow()
+                }
+                guard !Task.isCancelled else { return }
+                self.finishTest(result.text, error: nil)
+                if !result.reached { self.status.textColor = .statusBad }
+                self.fitWindow()
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.finishTest("", error: error)
+            }
+        }
+    }
+
+    @objc private func test(_ sender: Any?) {
+        guard startTest(testButton) else { return }
         var done: [String] = [], current = "Starting", started = Date()
         func show() { status.stringValue = (done + [current + "…"]).joined(separator: " · ") }
         show()
@@ -424,8 +471,7 @@ final class ConnectionEditor: NSWindowController, NSWindowDelegate {
 
     private func finishTest(_ report: String?, error: Error?) {
         testTask = nil
-        testButton.title = "Test Connection"
-        testButton.toolTip = "Connect with these settings, report each hop, then disconnect; nothing is saved"
+        resetTestButtons()
         guard let report else { return status.stringValue = "" }
         let failure = error as? AirSQLError
         if failure?.kind == .cancelled { return status.stringValue = "" }

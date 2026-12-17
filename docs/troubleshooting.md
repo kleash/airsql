@@ -10,7 +10,8 @@ about the common problems.
 
 ## A connection fails
 
-The message offers **Try Again**, **Edit Connection…** and this page.
+The message offers **Try Again**, **Edit Connection…** and this page. When the connection goes through a proxy or an SSH
+host, **Test Route** in its settings shows which step fails ([Connections](connections.md)).
 
 | AirSQL says | What to do |
 |---|---|

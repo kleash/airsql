@@ -49,6 +49,12 @@ public final class ProxyRelay: @unchecked Sendable {
         Thread.detachNewThread { [self] in acceptLoop() }
     }
 
+    /// The relay to `saved`'s first SSH host (SSH + proxy), on `socket`.
+    static func firstHop(of saved: SavedConnection, socket: String, password: String) async throws -> ProxyRelay {
+        let (host, port) = try await SSHConfig.firstHopAddress(saved)
+        return try ProxyRelay(socket: socket, proxy: saved.proxy, password: password, host: host, port: port)
+    }
+
     deinit { close() }
 
     /// Stops listening and ends every relayed connection.

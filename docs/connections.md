@@ -49,6 +49,12 @@ and Kill Connection still work: they stop a statement or a connection and change
 **Test Connection** connects with what the editor shows, reports each hop with its time, and disconnects. **Save and
 Connect** saves and connects; **Save** only saves.
 
+**Test Route** checks the way there alone, without logging in to the database: the proxy, each SSH host, then whether
+each database server (for MongoDB, the first server and every one in **Other members**) can be reached from the last of
+them, a line each with its time or what went wrong. It tells a blocked network from a wrong database password. It tries
+the servers the connection names, not members a replica set names only in its own configuration, which Test Connection
+finds. It is off for Direct, which has no hops.
+
 ## Routes
 
 Every route but Direct ends in a private socket on this Mac, in a folder only you can open. AirSQL, the client tools
@@ -70,7 +76,8 @@ besides (a key's passphrase, a password, a code from your phone) appears as a qu
 host, AirSQL shows its key fingerprint to trust; ssh remembers it in `~/.ssh/known_hosts`.
 
 Your `~/.ssh/config` still applies: type one of its `Host` names as an SSH host and its settings (user, port, key,
-its own proxy) are used, after what the editor sets.
+its own proxy) are used, after what the editor sets. Behind AirSQL's proxy too: the proxy is asked for the `HostName` and
+`Port` the file gives.
 
 ## Import hosts from ~/.ssh/config
 

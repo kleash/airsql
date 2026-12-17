@@ -31,10 +31,9 @@ public struct OpenRoute {
         }
         if let problem = SSHConfig.problem(with: saved) { throw AirSQLError(.other, problem) }
         var relay: ProxyRelay?
-        if saved.route == .sshProxy, let first = saved.sshHops.first {
+        if saved.route == .sshProxy {
             progress("Proxy \(saved.proxy.host)")
-            relay = try ProxyRelay(socket: base + ".proxy", proxy: saved.proxy, password: proxyPassword, host: first.host,
-                                   port: first.port ?? 22)
+            relay = try await ProxyRelay.firstHop(of: saved, socket: base + ".proxy", password: proxyPassword)
         }
         do {
             let tunnel = try await Tunnel.open(saved, askpass: try askpass(), proxySocket: relay?.socket, progress: progress)

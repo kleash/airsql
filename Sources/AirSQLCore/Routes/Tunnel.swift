@@ -110,6 +110,9 @@ public final class Tunnel: @unchecked Sendable {
         unlink(configPath)
     }
 
+    /// Whether its ssh still runs.
+    var isRunning: Bool { lock.locked { status == nil } }
+
     /// ssh's last words, for a message when the tunnel drops.
     var errorOutput: String { lock.locked { errors } }
 

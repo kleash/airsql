@@ -314,6 +314,20 @@ final class Connector {
         return (Self.serverName(server) + (server.tls.map { ", " + $0 } ?? ", no TLS"), tested)
     }
 
+    /// Test Route: `draft`'s proxy and SSH hosts, then whether each database server takes a connection, without a database
+    /// login (`RouteTest`). `report` gets the steps so far.
+    func testRoute(_ draft: SavedConnection, proxyPassword: String?, on window: NSWindow?,
+                   report: @escaping (String) -> Void) async throws -> (text: String, reached: Bool) {
+        promptWindow = window
+        defer {
+            remembered[draft.id] = nil
+            closePrompts(draft.id)
+        }
+        return try await withRoutePrompts(draft, proxyPassword: proxyPassword, on: window) { proxy, server in
+            await RouteTest.run(draft, proxyPassword: proxy, askpass: server) { text in DispatchQueue.main.async { report(text) } }
+        }
+    }
+
     /// Logs in through `routeSocket` (or directly): asks for the password when the server refuses the one it has, and
     /// pins a certificate the person trusts (saved with the connection).
     private func logIn(_ saved: inout SavedConnection, password typed: String?, routeSocket: String?,

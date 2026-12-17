@@ -291,6 +291,15 @@ struct MongoLabTests {
         }
         try await connect(MongoLab.oneSeed)
         try await connect(MongoLab.allSeeds)
+        // Test Route: no login, and a member that wants TLS counts as there.
+        saved.engine = .mongodb
+        saved.mongoHosts = ["mongo-rs2:27017", "mongo-rs3", "mongo-solo:27017", "no-such-member:27017"]
+        let askpass = try RouteTesting.askpass(for: saved.id)
+        defer { askpass.close() }
+        let route = await RouteTest.run(saved, proxyPassword: Lab.httpProxy.password, askpass: askpass) { _ in }
+        let lines = route.text.components(separatedBy: "\n")
+        #expect(lines.count == 7 && lines.dropLast().allSatisfy { $0.hasPrefix("✓ ") }, "\(route.text)")
+        #expect(lines.last?.hasPrefix("✗ bastion to no-such-member:27017: ") == true && !route.reached, "\(route.text)")
         await #expect { try await connect(MongoLab.allSeeds, proxyPassword: "wrong") } throws: {
             $0.localizedDescription.contains("The proxy didn't accept the user name or password")
         }

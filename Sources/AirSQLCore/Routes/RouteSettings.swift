@@ -41,8 +41,8 @@ public struct SSHHop: Codable, Hashable, Identifiable {
 
 /// The HTTP CONNECT or SOCKS5 proxy of a route. Its password, when it has a user, is in the Keychain
 /// (`SavedConnection.proxySecretKey`).
-public struct ProxySettings: Codable, Hashable {
-    public enum Kind: String, Codable, CaseIterable {
+public struct ProxySettings: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Sendable {
         case http, socks5
 
         public var title: String { self == .http ? "HTTP CONNECT" : "SOCKS5" }

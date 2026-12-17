@@ -100,6 +100,51 @@ struct TunnelTests {
         }
     }
 
+    /// Through a proxy, an SSH host typed as a Host of the person's ssh config is asked for by its HostName and Port, as
+    /// ssh reaches it; and Test Route goes hop by hop, then tries every server, saying what failed where.
+    @Test func testRouteGoesHopByHopAndTheProxyGetsTheAliasesAddress() async throws {
+        _ = RouteTesting.prepared
+        try await withServer { server in
+            let config = try #require(SSHConfig.include), alias = "bastion-alias"
+            let before = try String(contentsOfFile: config, encoding: .utf8)
+            try (before + "\nHost \(alias)\n  HostName 127.0.0.1\n  Port \(server.port)\n").write(toFile: config, atomically: true, encoding: .utf8)
+            defer { try? before.write(toFile: config, atomically: true, encoding: .utf8) }
+            let proxy = try TestProxy(user: "u", password: "p")
+            defer { proxy.stop() }
+            // The "databases": the sshd itself, whose banner answers, and a port nothing listens on.
+            var connection = SavedConnection(name: "Route", host: "127.0.0.1", port: server.port, user: "app", route: .sshProxy)
+            connection.engine = .mongodb
+            connection.mongoHosts = ["127.0.0.1:1"]
+            connection.proxy = ProxySettings(kind: .http, host: "127.0.0.1", port: proxy.port, user: "u")
+            connection.sshHost = SSHHop(host: alias, user: NSUserName(), login: .keyFile, keyFile: server.plainKey)
+            let askpass = try RouteTesting.askpass(for: connection.id)
+            defer { askpass.close() }
+            func run(_ password: String) async -> (lines: [String], reached: Bool) {
+                let result = await RouteTest.run(connection, proxyPassword: password, askpass: askpass) { _ in }
+                return (result.text.components(separatedBy: "\n"), result.reached)
+            }
+            let some = await run("p")
+            #expect(proxy.logins.allSatisfy { $0.hasPrefix("CONNECT 127.0.0.1:\(server.port) ") } && !proxy.logins.isEmpty)
+            try #require(some.lines.count == 4, "\(some.lines)")
+            #expect(some.lines[0].hasPrefix("✓ HTTP CONNECT proxy 127.0.0.1 to 127.0.0.1:\(server.port)"), "\(some.lines)")
+            #expect(some.lines[1].hasPrefix("✓ SSH to ") && some.lines[2].hasPrefix("✓ \(alias) to 127.0.0.1:\(server.port)"), "\(some.lines)")
+            #expect(some.lines[3].hasPrefix("✗ \(alias) to 127.0.0.1:1: ") && !some.reached, "\(some.lines)")
+
+            connection.mongoHosts = []
+            #expect(await run("p").reached)
+            let refused = await run("wrong")
+            #expect(refused.lines.count == 1 && refused.lines[0].contains("The proxy didn't accept"), "\(refused.lines)")
+            connection.route = .proxy
+            #expect(await run("p").reached)
+
+            // The connect itself takes the same way.
+            connection.route = .sshProxy
+            let open = try await OpenRoute.open(connection, proxyPassword: "p", askpass: { askpass }) { _ in }
+            defer { open.close() }
+            #expect(banner(try #require(open.socket)).hasPrefix("SSH-2.0-"))
+        }
+    }
+
     /// A tunnel that can't log in says why; one whose ssh dies after it was up reports the drop.
     @Test func tunnelFailuresAreExplained() async throws {
         _ = RouteTesting.prepared

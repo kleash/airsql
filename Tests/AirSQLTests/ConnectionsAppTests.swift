@@ -171,6 +171,30 @@ extension AppTests {
         #expect(model.data.connections.count == 1)
     }
 
+    /// Test Route is for routes with hops, and shows each step; a connection's own Test Connection stays beside it.
+    @Test func editorTestsTheRouteAlone() async throws {
+        var connection = SavedConnection(name: "Mongo", host: "db1.example.com", user: "app")
+        connection.engine = .mongodb
+        let model = testModel([connection])
+        let (main, harness) = appWindow(model)
+        let editor = ConnectionEditor.show(connection, isNew: false, model: model, on: try #require(main.window)) { _, _ in }
+        _ = await call(harness, "wait", ["until": "sheet", "timeout": 10])
+        #expect(!editor.testRouteButton.isEnabled && editor.testRouteButton.toolTip?.contains("Direct") == true)
+        let proxy = try TestProxy(), port = proxy.port
+        proxy.stop()  // nothing listens there now
+        editor.draft.route = .proxy
+        editor.draft.mongoHosts = ["db2.example.com:27018"]
+        editor.draft.proxy = ProxySettings(kind: .http, host: "127.0.0.1", port: port)
+        #expect(editor.testRouteButton.isEnabled)
+        _ = await call(harness, "press", ["id": "editor.testRoute"])
+        #expect(await eventually(timeout: 20) { editor.testRouteButton.title == "Test Route" && !editor.status.stringValue.isEmpty })
+        let lines = editor.status.stringValue.components(separatedBy: "\n")
+        #expect(lines.count == 2 && lines.allSatisfy { $0.hasPrefix("✗ HTTP CONNECT proxy 127.0.0.1 to db") }, "\(lines)")
+        #expect(editor.testButton.isEnabled)
+        _ = await call(harness, "press", ["id": "editor.cancel"])
+        _ = await call(harness, "wait", ["until": "no_sheet", "timeout": 10])
+    }
+
     /// A new connection starts with TLS off only while it goes straight to this Mac: another host or a route brings the
     /// strict check back, and what the person sets stays.
     @Test func aNewConnectionsTLSFollowsItsHostUntilThePersonSetsIt() async throws {
