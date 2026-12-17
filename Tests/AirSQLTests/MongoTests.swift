@@ -156,6 +156,9 @@ struct MongoTests {
                 == .outcomeUnknown)
         #expect(MongoErrorMapping.map(domain: MONGOC_ERROR_SERVER_SELECTION.rawValue,
                                       code: MONGOC_ERROR_SERVER_SELECTION_FAILURE.rawValue, message: "No suitable servers found: timed out").kind == .timeout)
+        #expect(MongoErrorMapping.map(domain: MONGOC_ERROR_SERVER_SELECTION.rawValue, code: MONGOC_ERROR_SERVER_SELECTION_FAILURE.rawValue,
+                                      message: "No suitable servers found: [connection closed calling hello on 'db1:27017']")
+            .message.contains("TLS"))
         let other = MongoErrorMapping.map(domain: server, code: 9999, message: "something new")
         #expect(other.kind == .other && other.message == "something new" && other.code == 9999)
     }
@@ -264,6 +267,40 @@ struct MongoLabTests {
         #expect(try await hello(session)["isWritablePrimary"] == .bool(true))
         #expect(session.route.requested.count == 3 && session.certificates.count == 3)
         await session.close()
+    }
+
+    /// A proxy with a login, then one bastion with a key; and when that fails, the error says what failed: the proxy's
+    /// login, a server the bastion can't find, or TLS left off.
+    @Test func replicaSetThroughProxyAndBastionSaysWhatFailed() async throws {
+        var saved = saved(.sshProxy, proxy: Lab.httpProxy)
+        saved.sshHost = saved.jumpHosts.removeFirst()
+        func connect(_ uri: String, proxyPassword: String = Lab.httpProxy.password) async throws {
+            let askpass = try RouteTesting.askpass(for: saved.id)
+            defer { askpass.close() }
+            let connection = MongoConnection(uri: uri, user: "airsql", password: MongoLab.airsql.password, tls: MongoLab.tls,
+                                             route: MongoRoute(saved, proxyPassword: proxyPassword, askpass: askpass))
+            let result: Result<Void, Error>
+            do {
+                try await connection.connect()
+                result = .success(())
+            } catch {
+                result = .failure(connection.route.reason(for: error))
+            }
+            await connection.close()
+            try result.get()
+        }
+        try await connect(MongoLab.oneSeed)
+        try await connect(MongoLab.allSeeds)
+        await #expect { try await connect(MongoLab.allSeeds, proxyPassword: "wrong") } throws: {
+            $0.localizedDescription.contains("The proxy didn't accept the user name or password")
+        }
+        await #expect { try await connect("mongodb://no-such-member:27017/?tls=true") } throws: {
+            let error = $0 as? AirSQLError
+            return error?.kind == .unknownHost && error?.message.contains("no-such-member:27017") == true
+        }
+        await #expect { try await connect("mongodb://mongo-rs1:27017/?replicaSet=rs0") } throws: {
+            $0.localizedDescription.contains("TLS")
+        }
     }
 
     @Test(arguments: [Lab.httpProxy, Lab.digestProxy, Lab.socksProxy])

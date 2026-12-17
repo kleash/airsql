@@ -3292,6 +3292,9 @@ The message offers **Try Again**, **Edit Connection…** and this page.
 | The server doesn't offer TLS | Choose **Edit Connection…**, then in the TLS tab set TLS to **Off**, only for a server on this Mac or a network you trust end to end. |
 | The server asked for a login method AirSQL doesn't allow on this connection | A PAM or LDAP account: turn on its plain-text login for the connection, with TLS that proves the server. |
 | The server blocked this computer after too many failed connections | An administrator can unblock it (`FLUSH HOSTS`). |
+| The SSH host lets you log in, but doesn't allow a tunnel to the database (MongoDB) | Ask the SSH host's administrator to allow TCP forwarding to the servers named. Logging in or copying files there doesn't need it, a database connection does. |
+| The SSH host can't find a database server by its name, or can't connect to it (MongoDB) | The SSH host must reach every server named. A replica set's members go by the names in its own configuration, whatever the address you typed; to use one server only, turn on **Direct connection**. |
+| The servers closed the connection without answering (MongoDB) | Turn on TLS in the TLS tab: a pasted address without `tls=true` turns it off. |
 | The server has too many connections open | Close some query tabs (each has a session of its own), or turn on **Query tabs share one session** in the connection's Options. |
 | The password has expired | On a read-only or Production connection, change it with the server's own tools. Elsewhere AirSQL [asks for a new one](https://kleash.github.io/airsql/users.html#an-expired-password). |
 

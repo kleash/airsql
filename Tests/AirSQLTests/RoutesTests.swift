@@ -114,6 +114,14 @@ struct RoutesTests {
         #expect(denied.kind == .authFailed && denied.message.contains("publickey, password"))
         #expect(!denied.details.contains("Authenticated to"))
         #expect(ErrorMapping.ssh("", status: 255).kind == .other)
+        // The last SSH host, about the database: nothing said, not allowed, an unknown name, unreachable.
+        func forward(_ words: String) -> AirSQLError? { ErrorMapping.forward(words, host: "gw", servers: ["db1:27017"]) }
+        #expect(forward("Authenticated to gw ([10.0.0.1]:22) using \"publickey\".") == nil)
+        #expect(forward("channel 2: open failed: administratively prohibited: open failed")?.message.contains("AllowTcpForwarding") == true)
+        for words in ["Name or service not known", "Temporary failure in name resolution", "Name does not resolve", "Try again"] {
+            #expect(forward("channel 2: open failed: connect failed: \(words)\r\n")?.kind == .unknownHost, "\(words)")
+        }
+        #expect(forward("channel 2: open failed: connect failed: Connection refused")?.message.contains("db1:27017") == true)
     }
 }
 

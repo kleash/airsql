@@ -37,6 +37,10 @@ public enum MongoErrorMapping {
             if message.localizedCaseInsensitiveContains("timed out") {
                 return error(.timeout, "The server didn't answer in time. Check the host name, the port and your network.")
             }
+            if message.contains("connection closed calling hello") {
+                return error(.refused, "The servers closed the connection without answering, as servers that want TLS do. Check "
+                    + "whether TLS is on in the connection's TLS tab: a pasted address without tls=true turns it off.")
+            }
             return error(.refused, "No server of this connection answered. Check the host names, the ports and that "
                 + "the servers are running.")
         case (MONGOC_ERROR_WRITE_CONCERN.rawValue, _):

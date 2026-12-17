@@ -177,6 +177,18 @@ public final class MongoRoute: @unchecked Sendable {
         return try box.result!.get()
     }
 
+    /// Why the route failed the connect that ended in `error`, when it knows: the proxy's answer, or what the last SSH host
+    /// said about reaching a server. The driver only saw its connection close. Any other error (a refused password, a
+    /// certificate) stays.
+    public func reason(for error: Error) -> Error {
+        guard let kind = (error as? AirSQLError)?.kind, [.refused, .disconnected, .timeout, .noRoute, .tls].contains(kind) else {
+            return error
+        }
+        let (relays, tunnel, servers) = lock.locked { (self.relays + [firstHop].compactMap { $0 }, self.tunnel, self.servers) }
+        return relays.lazy.compactMap(\.lastError).first
+            ?? tunnel.flatMap { ErrorMapping.forward($0.errorOutput, host: saved.sshHost.host, servers: servers) } ?? error
+    }
+
     /// Ends every forward and relay, and an ssh still starting: Cancel while connecting, or Disconnect.
     public func close() {
         let (tunnel, relays, firstHop, pending) = lock.locked {

@@ -66,4 +66,24 @@ extension ErrorMapping {
         }
         return error(.other, lines.last.map { "ssh couldn't connect: \($0)" } ?? "ssh ended with status \(status).")
     }
+
+    /// Plain words for why `host`, the route's last SSH host, didn't connect on to one of `servers`, from its ssh's error
+    /// output ("channel 2: open failed: connect failed: Connection refused"); nil when ssh reported none. ssh doesn't say
+    /// which server it was.
+    static func forward(_ stderr: String, host: String, servers: [String]) -> AirSQLError? {
+        guard let line = stderr.split(whereSeparator: \.isNewline).last(where: { $0.contains(": open failed: ") }) else { return nil }
+        func has(_ needle: String) -> Bool { line.range(of: needle, options: .caseInsensitive) != nil }
+        let names = servers.joined(separator: ", ")
+        if has("administratively prohibited") {
+            return AirSQLError(.refused, "The SSH host \(host) lets you log in, but doesn't allow a tunnel to the database. Ask its "
+                + "administrator to allow TCP forwarding (AllowTcpForwarding, PermitOpen) to: \(names).", details: String(line))
+        }
+        if has("resolve") || has("not known") || has("name resolution") || has("nodename")
+            || has("connect failed: Try again") {
+            return AirSQLError(.unknownHost, "The SSH host \(host) can't find a database server by its name. It must know each of "
+                + "these names (a replica set's members go by the names in its own configuration): \(names).", details: String(line))
+        }
+        return AirSQLError(.refused, "The SSH host \(host) can't connect to a database server. Check that it may reach each of: "
+            + "\(names).", details: String(line))
+    }
 }

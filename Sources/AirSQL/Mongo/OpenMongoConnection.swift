@@ -177,8 +177,9 @@ extension Connector {
                 }
             }
         } catch {
+            let reason = route.reason(for: error)
             await connection.close()
-            throw error
+            throw reason
         }
     }
 }
