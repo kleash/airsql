@@ -27,9 +27,9 @@ for ((i = 0; i < ${#downloads[@]}; i += 3)); do
         *) echo "sbom.sh: a build script downloads ${downloads[i]}, which this SBOM doesn't list yet: add it" >&2; exit 1 ;;
     esac
 done
-# The utf8proc that mongo-c-driver 2.5.8 bundles (its src/utf8proc-<version>), built in with USE_BUNDLED_UTF8PROC.
+# The utf8proc that mongo-c-driver 2.5.10 bundles (its src/utf8proc-<version>), built in with USE_BUNDLED_UTF8PROC.
 utf8proc_version=2.11.3
-[ "$mongoc_version" = 2.5.8 ] ||
+[ "$mongoc_version" = 2.5.10 ] ||
     { echo "sbom.sh: mongo-c-driver is $mongoc_version now: set utf8proc_version to the one it bundles" >&2; exit 1; }
 # pin <file> <1 for its URL, 2 for its SHA-256>
 pin() {
