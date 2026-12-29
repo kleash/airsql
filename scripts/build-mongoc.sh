@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 
 cmake_version=4.4.3
 openssl_version=3.5.10
-mongoc_version=2.5.8
+mongoc_version=2.5.10
 # name, URL, SHA-256
 downloads=(
     "cmake-$cmake_version-macos-universal.tar.gz"
@@ -26,7 +26,7 @@ downloads=(
     809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
     "mongo-c-driver-$mongoc_version.tar.gz"
     "https://github.com/mongodb/mongo-c-driver/releases/download/$mongoc_version/mongo-c-driver-$mongoc_version.tar.gz"
-    ea63ec9535f1a425b288b2d72ac3a57c7f3b5d606afde73ff532a175a0774f55
+    4ffc91ffc7f9811446bbfa467ca3f89d4372f72c8a2c6a0830631a6da09d14d6
 )
 for pin in cmake_version openssl_version; do
     grep -qx "$pin=${!pin}" scripts/build-mariadb.sh ||
